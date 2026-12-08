@@ -66,7 +66,7 @@ mod tests {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body = std::str::from_utf8(&bytes).unwrap();
         for content in [
-            "A & B",
+            "A \\& B", // htmd escapes `&` in text; it renders as "A & B"
             "[the guide](/docs)",
             "Features",
             "One",
