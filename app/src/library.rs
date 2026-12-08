@@ -85,7 +85,10 @@ pub async fn page(
             button {"Save link"}
         }
     }};
-    Ok(crate::routes::html(StatusCode::OK, views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body })))
+    Ok(crate::routes::html(
+        StatusCode::OK,
+        views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -165,5 +168,11 @@ pub async fn import_page(
         @if rows.len()==50 {p{"To import older saves, enter page " (input.page.saturating_add(1)) " in the library."}}
         a href="/library"{"Back to library"}
     }};
-    Ok(crate::routes::html(StatusCode::OK, views::layout(&state, views::Page { title: "Import results", path: "/library/import", user: Some(&user), body })))
+    Ok(crate::routes::html(
+        StatusCode::OK,
+        views::layout(
+            &state,
+            views::Page { title: "Import results", path: "/library/import", user: Some(&user), body },
+        ),
+    ))
 }
