@@ -1,21 +1,23 @@
 # Kamal deployment: GitHub Actions → GHCR → prod-1 (Proxmox VM on pve-lab).
 #
-# CI (.github/workflows/deploy.yml) builds and pushes the image, joins the
-# tailnet, then runs `kamal deploy --skip-push --version=<sha>`. Secrets come
-# from the environment via .kamal/secrets; nothing secret lives in this file.
+# CI (.github/workflows/deploy.yml) builds and pushes the image, then runs
+# `kamal deploy --skip-push --version=<sha>`. Secrets come from the
+# environment via .kamal/secrets; nothing secret lives in this file.
 #
-# prod-1 reaches the internet through the host's NAT; pve-lab forwards public
-# 80/443 to it, where kamal-proxy routes by host name and issues TLS.
+# prod-1 sits behind NAT on pve-lab (195.201.166.171), which forwards public
+# 80/443 to kamal-proxy (routing by host name, automatic TLS) and public 2222
+# to prod-1's SSH (key-only `deploy` user). Over Tailscale it is `prod-1`:22.
 service: savedtrail
 image: lvtd-llc/savedtrail
 
 servers:
   web:
     hosts:
-      - prod-1
+      - 195.201.166.171
 
 ssh:
   user: deploy
+  port: 2222
 
 registry:
   server: ghcr.io
@@ -55,7 +57,7 @@ accessories:
   # Not published on any host port.
   db:
     image: postgres:17-alpine
-    host: prod-1
+    host: 195.201.166.171
     env:
       clear:
         POSTGRES_USER: savedtrail
