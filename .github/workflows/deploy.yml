@@ -10,7 +10,9 @@
 #   TS_OAUTH_SECRET         (copies live in Infisical: Openclaw/prod/services/tailscale)
 #   DATABASE_URL, POSTGRES_PASSWORD, EMAIL_VERIFICATION_KEY, MAILGUN_SENDING_KEY
 # Repository variables:
-#   PROD_SSH_KNOWN_HOSTS    prod-1's host key (ssh-keyscan -t ed25519 prod-1)
+#   PROD_SSH_KNOWN_HOSTS    prod-1's host key, listed under name and Tailscale IP (net-ssh
+#                           checks both): ssh-keyscan -t ed25519 prod-1 | grep -v '^#' |
+#                           sed 's/^prod-1 /prod-1,100.125.63.78 /'
 #   PRODUCTION_URL          e.g. https://savedtrail.com; verifies the deployed revision
 name: Deploy production
 
