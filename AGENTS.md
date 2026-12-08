@@ -187,7 +187,9 @@ owns exhaustive feature combinations, mutations, fuzzing, coverage and release
 validation. The per-feature checklists below describe focused checks to run when
 changing those integrations, not a matrix required for every product edit.
 Production deployment (Kamal: `config/deploy.yml`, `.kamal/secrets`, `.github/workflows/deploy.yml`)
-waits for routine CI on the same revision; manually run the CI workflow on main to redeploy.
+runs on every push to main without re-running checks: `main` is protected, so changes land only
+through a pull request whose `checks / all` passed while up to date with main. Never push to main
+directly. Manually run the CI workflow on main to re-check and redeploy.
 Never put secret values in `config/deploy.yml` or `.kamal/secrets`; they come from GitHub secrets. Keep authentication, billing and other behavioral
 regressions in the ordinary test suite. Marketing tests should check semantics
 and functional links, not placeholder copy length, screen counts or forbidden
