@@ -347,7 +347,7 @@ mod tests {
         }
         operations.sort();
         // Add your endpoints here when you register them in `documented_routes`.
-        assert_eq!(operations, ["GET /api/v1", "GET /api/v1/me"]);
+        assert_eq!(operations, ["GET /api/v1", "GET /api/v1/items", "GET /api/v1/me"]);
         assert_eq!(document["components"]["securitySchemes"][BEARER]["scheme"], "bearer");
         let schemas = &document["components"]["schemas"];
         let mut account = schemas["Account"]["properties"].as_object().unwrap().keys().collect::<Vec<_>>();
@@ -356,6 +356,7 @@ mod tests {
     }
 }
 
+/// Search the saved links belonging to the authenticated account.
 #[utoipa::path(get,path="/items",params(("q"=Option<String>,Query,description="Search titles, URLs and sources")),security(("api_key"=[])),responses((status=200,description="Up to 100 of your saved links")))]
 async fn saved_items(
     State(state): State<SharedState>,
