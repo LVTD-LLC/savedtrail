@@ -25,10 +25,10 @@ use app_auth::User;
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 pub const SITE_NAME: &str = "SavedTrail";
-pub const HOME_TITLE: &str = "Ship your SaaS in Rust";
+pub const HOME_TITLE: &str = "Find your saved links";
 /// Search and link-preview summary for pages that do not pass their own description.
 pub const SITE_DESCRIPTION: &str =
-    "Accounts, sessions and a dashboard, already wired. A fast, server-rendered SaaS built in Rust.";
+    "Search your bookmarks and GitHub stars in one private library, from your browser or your AI agent.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
 const OG_IMAGE_ALT: &str = "Ship your SaaS in Rust.";
 
