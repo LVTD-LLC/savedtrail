@@ -186,8 +186,9 @@ Routine CI checks the selected Cargo defaults once. The manual **Audit** workflo
 owns exhaustive feature combinations, mutations, fuzzing, coverage and release
 validation. The per-feature checklists below describe focused checks to run when
 changing those integrations, not a matrix required for every product edit.
-CapRover deployment waits for routine CI on the same revision; manually run the
-CI workflow on main to redeploy. Keep authentication, billing and other behavioral
+Production deployment (Kamal: `config/deploy.yml`, `.kamal/secrets`, `.github/workflows/deploy.yml`)
+waits for routine CI on the same revision; manually run the CI workflow on main to redeploy.
+Never put secret values in `config/deploy.yml` or `.kamal/secrets`; they come from GitHub secrets. Keep authentication, billing and other behavioral
 regressions in the ordinary test suite. Marketing tests should check semantics
 and functional links, not placeholder copy length, screen counts or forbidden
 product-specific navigation labels.
