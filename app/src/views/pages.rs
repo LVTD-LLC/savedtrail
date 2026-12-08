@@ -9,10 +9,9 @@ use time::macros::format_description;
 pub fn home() -> Markup {
     html! {
         section class="hero screen" {
-            h1 { "Say what it does." br; span class="screen-title-soft" { "In plain words." } }
+            h1 { "Find it again." br; span class="screen-title-soft" { "Wherever you saved it." } }
             p class="lede" {
-                "Replace this with one sentence your mum would understand: "
-                "who SavedTrail is for and what it does for them. Keep it under twenty words."
+                "Keep links in one private library and search them yourself or with your AI agent."
             }
             div class="cta" {
                 @if cfg!(feature = "auth") {
@@ -23,34 +22,7 @@ pub fn home() -> Markup {
                 }
             }
         }
-        section class="screen" aria-labelledby="idea-title" {
-            h2 class="screen-title" id="idea-title" { "One idea." br; span class="screen-title-soft" { "One screen." } }
-            p class="screen-sub" {
-                "Give each benefit its own screen, like posts in a feed. "
-                "Lead with what your customer gets, not how it is built, and cut anything a visitor would skim past."
-            }
-        }
-        section class="screen" aria-labelledby="proof-title" {
-            h2 class="screen-title" id="proof-title" { "Use a real number." br; span class="screen-title-soft" { "Then prove it." } }
-            p class="screen-sub" {
-                "\"Saves 3 hours a week\" beats \"boosts productivity\". "
-                "Use a figure you measured, and say how you measured it in small print underneath."
-            }
-        }
-        section class="screen" aria-labelledby="start-title" {
-            h2 class="screen-title" id="start-title" { "Ask for one thing." }
-            p class="screen-sub" {
-                "End with the single action you want visitors to take, "
-                "using the same words as the button at the top of the page."
-            }
-            div class="cta" {
-                @if cfg!(feature = "auth") {
-                    a class="btn btn-primary btn-lg" href="/sign-up" { "Create an account" }
-                } @else {
-                    (contact_button())
-                }
-            }
-        }
+
     }
 }
 
@@ -66,6 +38,7 @@ pub fn dashboard(user: &User) -> Markup {
     html! {
         section class="page" {
             h1 { "Dashboard" }
+            a class="btn btn-primary" href="/library" { "Open your library" }
             @if billing_enabled { a class="btn" href="/billing" { "Billing" } }
             p class="lede" { "You're signed in as " strong { (user.email) } "." }
             div class="panel" {

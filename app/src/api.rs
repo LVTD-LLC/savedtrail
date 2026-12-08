@@ -51,7 +51,7 @@ pub fn router() -> Router<SharedState> {
 /// a route added with plain `.route` is served but missing from the
 /// OpenAPI document. Handlers sharing a path go in the same `routes!`.
 fn documented_routes() -> OpenApiRouter<SharedState> {
-    OpenApiRouter::new().routes(routes!(info)).routes(routes!(me))
+    OpenApiRouter::new().routes(routes!(info)).routes(routes!(me)).routes(routes!(saved_items))
 }
 
 // ---------------------------------------------------------------------------
@@ -354,4 +354,13 @@ mod tests {
         account.sort();
         assert_eq!(account, ["created_at", "email", "id", "is_admin", "name"]);
     }
+}
+
+#[utoipa::path(get,path="/items",params(("q"=Option<String>,Query,description="Search titles, URLs and sources")),security(("api_key"=[])),responses((status=200,description="Up to 100 of your saved links")))]
+async fn saved_items(
+    State(state): State<SharedState>,
+    ApiUser(user): ApiUser,
+    axum::extract::Query(query): axum::extract::Query<crate::library::Search>,
+) -> Result<Response, ApiError> {
+    Ok(axum::Json(crate::library::search(&state, user.id, &query.q).await?).into_response())
 }

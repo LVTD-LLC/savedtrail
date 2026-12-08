@@ -2535,7 +2535,7 @@ async fn marketing_pages_negotiate_markdown(pool: PgPool) {
     }
     let (_, _, body) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;
-    assert!(body.contains("Say what it does."));
+    assert!(body.contains("Find it again."));
     for path in ["/healthz", "/sitemap.xml"] {
         let (status, headers, _) =
             send(&router, Request::get(path).header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap())
