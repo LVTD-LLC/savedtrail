@@ -1,0 +1,66 @@
+# Kamal deployment: GitHub Actions → GHCR → prod-1 (Proxmox VM on pve-lab).
+#
+# CI (.github/workflows/deploy.yml) builds and pushes the image, joins the
+# tailnet, then runs `kamal deploy --skip-push --version=<sha>`. Secrets come
+# from the environment via .kamal/secrets; nothing secret lives in this file.
+#
+# prod-1 reaches the internet through the host's NAT; pve-lab forwards public
+# 80/443 to it, where kamal-proxy routes by host name and issues TLS.
+service: savedtrail
+image: lvtd-llc/savedtrail
+
+servers:
+  web:
+    hosts:
+      - prod-1
+
+ssh:
+  user: deploy
+
+registry:
+  server: ghcr.io
+  username:
+    - KAMAL_REGISTRY_USERNAME
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+proxy:
+  host: savedtrail.com
+  ssl: true
+  app_port: 3000
+  healthcheck:
+    path: /healthz
+    interval: 3
+    timeout: 5
+
+env:
+  clear:
+    SITE_URL: https://savedtrail.com
+    MAIL_FROM: SavedTrail <rasul@savedtrail.com>
+    MAILGUN_DOMAIN: mg.savedtrail.com
+  secret:
+    - DATABASE_URL
+    - EMAIL_VERIFICATION_KEY
+    - MAILGUN_SENDING_KEY
+
+# Uploads without a bucket (STORAGE_LOCAL_DIR=/app/storage in the image).
+volumes:
+  - savedtrail-storage:/app/storage
+
+builder:
+  arch: amd64
+
+accessories:
+  # Reached by the app as savedtrail-db:5432 on the kamal Docker network.
+  # Not published on any host port.
+  db:
+    image: postgres:17-alpine
+    host: prod-1
+    env:
+      clear:
+        POSTGRES_USER: savedtrail
+        POSTGRES_DB: savedtrail
+      secret:
+        - POSTGRES_PASSWORD
+    volumes:
+      - savedtrail-db-data:/var/lib/postgresql/data
