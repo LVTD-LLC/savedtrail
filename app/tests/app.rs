@@ -404,7 +404,8 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(16), "expected migrations 0001..0016");
+    assert_eq!(latest, Some(17), "expected migrations 0001..0017");
+    sqlx::query("SELECT user_id, url, title FROM saved_items LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id FROM sessions LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id, redirect_uris FROM oauth_clients LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT code_hash, code_challenge FROM oauth_codes LIMIT 0").execute(&pool).await.unwrap();
@@ -515,7 +516,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
     assert_eq!(docs.welcome.path, "/docs");
     assert_eq!(docs.pages[0].slug, "getting-started");
     assert!(index.contains("<h1>Welcome to SavedTrail</h1>"));
-    assert!(index.contains("<h2>What is SavedTrail?</h2>"));
+    assert!(index.contains("<h2>Start your library</h2>"));
     assert!(index.contains("rel=\"canonical\" href=\"http://test.local/docs\""));
     assert!(index.contains(&format!("name=\"description\" content=\"{}\"", docs.welcome.description)));
     assert!(!index.contains("href=\"/docs/welcome\""));
@@ -584,8 +585,8 @@ async fn llms_index_links_to_full_documentation(pool: PgPool) {
         assert!(llms.contains(&format!("- [{}](http://test.local{}): {}\n", doc.title, doc.path, doc.description)));
         assert!(full.contains(&format!("\n### {}\n\nSource: http://test.local{}\n", doc.title, doc.path)));
     }
-    assert!(!llms.contains("\n#### What is SavedTrail?\n"));
-    assert!(full.contains("\n#### What is SavedTrail?\n"));
+    assert!(!llms.contains("\n#### Start your library\n"));
+    assert!(full.contains("\n#### Start your library\n"));
 }
 
 #[cfg(not(feature = "docs"))]
@@ -1760,7 +1761,21 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     let tools = call(&app, rpc("tools/list", serde_json::json!({}))).await;
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["get_account"]);
+    assert_eq!(names, ["get_account", "search_saved_items"]);
+    let (_, other_cookie) = settings_user(&pool, "another@example.com").await;
+    for (session, title) in [(&cookie, "Mine"), (&other_cookie, "Theirs")] {
+        let body = format!("title={title}&url=https://example.com");
+        let (status, _, _) = send(&app, form("/library", &body, Some(session))).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+    }
+    let (_, _, items) = send(&app, bearer("/api/v1/items?q=example", Some(&key))).await;
+    let items: serde_json::Value = serde_json::from_str(&items).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!(items[0]["title"], "Mine");
+    let found =
+        call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":"example"}})))
+            .await;
+    assert_eq!(found["result"]["structuredContent"]["items"], items);
 
     let (status, _, me) = send(&app, bearer("/api/v1/me", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);
@@ -2535,7 +2550,7 @@ async fn marketing_pages_negotiate_markdown(pool: PgPool) {
     }
     let (_, _, body) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;
-    assert!(body.contains("Say what it does."));
+    assert!(body.contains("Find it again."));
     for path in ["/healthz", "/sitemap.xml"] {
         let (status, headers, _) =
             send(&router, Request::get(path).header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap())

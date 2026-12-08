@@ -75,19 +75,21 @@ impl Tools for ProductTools<'_> {
 /// its arguments. Describe each tool for a model, not a programmer: say
 /// what it returns and when to use it.
 pub fn tools() -> Vec<Value> {
-    vec![json!({
-        "name": "get_account",
-        "title": "Account",
-        "description": "The account behind this API key: id, email, name, admin flag and join date. Call it first to confirm which account the tools act as.",
-        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
-        "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
-    })]
+    vec![
+        json!({
+            "name": "get_account",
+            "title": "Account",
+            "description": "The account behind this API key: id, email, name, admin flag and join date. Call it first to confirm which account the tools act as.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+        }),
+        json!({"name":"search_saved_items","description":"Search the signed-in user’s saved titles, URLs and sources, or list recent links.","inputSchema":{"type":"object","properties":{"q":{"type":"string"}}},"annotations":{"readOnlyHint":true}}),
+    ]
 }
 
 /// Run one tool. `Ok(None)` means the name is unknown; the protocol layer
 /// turns that into an "unknown tool" error that lists the known names.
 async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) -> Result<Option<Value>, ApiError> {
-    let _ = arguments; // get_account takes none; your tools read theirs here.
     Ok(Some(match name {
         "get_account" => {
             let account = api::account_json(state, user).await?;
@@ -96,6 +98,11 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                 _ => user.email.clone(),
             };
             tool_result(format!("This key belongs to {who}."), account)
+        }
+        "search_saved_items" => {
+            let q = arguments.get("q").and_then(Value::as_str).unwrap_or("");
+            let items = crate::library::search(state, user.id, q).await?;
+            tool_result(format!("{} saved links", items.len()), json!({"items":items}))
         }
         _ => return Ok(None),
     }))

@@ -5,13 +5,11 @@
 use maud::{Markup, html};
 
 /// The legal entity that operates the app. Defaults to the product name.
-pub const COMPANY: &str = super::SITE_NAME;
+pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
-pub const CONTACT_EMAIL: &str = "you@example.com";
-/// Whose law governs the terms, e.g. "the State of Delaware, USA".
-pub const GOVERNING_LAW: &str = "[your state or country]";
+pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "[date]";
+pub const UPDATED: &str = "December 8, 2026";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -107,8 +105,6 @@ pub fn terms() -> Markup {
                 @if cfg!(feature = "auth") { "If a change is material we will tell account holders before it takes effect. " }
                 "Continuing to use the service after that means you accept the new terms."
             }
-            h2 { "Governing law" }
-            p { "These terms are governed by the laws of " (GOVERNING_LAW) ", without regard to conflict-of-law rules." }
         },
     )
 }

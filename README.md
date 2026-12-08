@@ -58,9 +58,11 @@ checked-in `.sqlx` metadata; integration tests apply migrations to disposable
 Postgres databases. After SQL changes, run `cargo sqlx prepare --workspace --check`
 against a migrated development database as described in AGENTS.md.
 
-CapRover projects deploy only after those checks pass for the same main revision.
-On repositories with branch protection, require the reusable Checks job on your
-default branch before merging.
+Checks run once, on the pull request. Branch protection on `main` requires a
+pull request whose `checks / all` passed on a branch that is up to date with
+`main`, so every push to `main` deploys straight away (Kamal to prod-1, see
+`config/deploy.yml` and `.github/workflows/deploy.yml`) without re-running them.
+A manual CI run on `main` runs the checks first, then deploys.
 
 Use **CI → Run workflow → main** for a manual deployment. Projects without a
 hosting overlay run the same checks without deploying.
@@ -221,9 +223,9 @@ whether a process serves HTTP, runs jobs, or both; `cargo run -- worker`
 runs a worker-only process from the same binary. `cargo run -- jobs stats`
 shows the queue. See [the background jobs guide](app/content/docs/background-jobs.md)
 for when to use a job instead of the handler, `blocking::run` or an interval.
-With the CapRover workflow, adding a `WORKER_APP_TOKEN` secret deploys a
-second `-worker` app from the same image; [the CapRover guide](app/content/docs/caprover.md)
-has the steps.
+Production runs jobs in the web process (`JOBS_WORKER` defaults to `true`).
+To split them out with Kamal, add a `job` role to `config/deploy.yml` with
+`cmd: savedtrail worker` and set `JOBS_WORKER: "false"` on the web role.
 
 ## Terms and Privacy
 
@@ -258,7 +260,7 @@ Commercial. See [LICENSE.md](LICENSE.md).
 
 The Dockerfile uses pinned [cargo-chef](https://github.com/LukeMathWalker/cargo-chef)
 to compile dependencies in a separate layer. Local Docker builds reuse that
-layer; the CapRover workflow exports it with `cache-to: type=gha,mode=max`
+layer; the deploy workflow exports it with `cache-to: type=gha,mode=max`
 so fresh GitHub runners can restore it too. No cache mounts are required.
 Source or deployment revision changes rebuild the application while reusing
 compiled dependencies. Manifest, lockfile, build profile, or Rust toolchain

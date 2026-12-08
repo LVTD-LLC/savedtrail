@@ -40,6 +40,8 @@ pub mod blog;
 pub mod docs;
 mod errors;
 pub mod jobs;
+#[cfg(feature = "auth")]
+mod library;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 #[cfg(feature = "api")]

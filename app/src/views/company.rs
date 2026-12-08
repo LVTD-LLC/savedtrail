@@ -8,9 +8,7 @@ use super::legal::{COMPANY, CONTACT_EMAIL};
 use maud::{Markup, html};
 
 /// The person or team behind the product, named on the About page and in structured data.
-pub const FOUNDER: &str = "[your name]";
-/// Where the business is based, e.g. "Austin, Texas, USA".
-pub const LOCATION: &str = "[city, country]";
+pub const FOUNDER: &str = "Rasul Kireev";
 /// Public company pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -37,19 +35,9 @@ pub fn about() -> Markup {
             div class="prose" {
                 p { (super::SITE_DESCRIPTION) }
                 h2 { "Who we are" }
-                p {
-                    (SITE_NAME) " is built and run by " (FOUNDER) " at " (COMPANY) ", based in " (LOCATION) ". "
-                    "[Two or three sentences about your background and why you are the right person to solve this problem.]"
-                }
+                p { (SITE_NAME) " is built by " (FOUNDER) " at " (COMPANY) "." }
                 h2 { "Why it exists" }
-                p {
-                    "[The problem you kept running into, what people did about it before, and what " (SITE_NAME)
-                    " does differently. Concrete details and real numbers are more convincing than adjectives.]"
-                }
-                h2 { "Who it is for" }
-                p {
-                    "[The people or businesses " (SITE_NAME) " serves best, and the situations where it is not a good fit.]"
-                }
+                p { "You remember saving a link, but not whether you starred a repo or bookmarked a page. SavedTrail lets you search both at once." }
                 h2 { "How we work" }
                 ul {
                     @if cfg!(feature = "stripe") {
@@ -74,9 +62,7 @@ pub fn contact() -> Markup {
             h1 { "Contact " (SITE_NAME) }
             div class="prose" {
                 p {
-                    (SITE_NAME) " is run by " (COMPANY) " in " (LOCATION) ". The best way to reach us is email: "
-                    (email_link()) ". A real person reads every message, and we aim to reply within "
-                    "[two business days]."
+                    (SITE_NAME) " is run by " (COMPANY) ". Email us at " (email_link()) "."
                 }
                 h2 { "What to email us about" }
                 ul {

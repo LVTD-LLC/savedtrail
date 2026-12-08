@@ -13,12 +13,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Runs on pull requests and manual runs. Pushes to main skip it: branch
+  # protection only lets a PR merge when `checks / all` passed on a branch that
+  # is up to date with main, so the merged commit has already been checked.
   checks:
+    if: github.event_name != 'push'
     uses: ./.github/workflows/checks.yml
 
+  # Pushes to main deploy straight away; manual runs on main deploy after checks pass.
   deploy:
     needs: checks
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.checks.result == 'success' || needs.checks.result == 'skipped')
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
