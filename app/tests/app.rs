@@ -404,7 +404,8 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(16), "expected migrations 0001..0016");
+    assert_eq!(latest, Some(17), "expected migrations 0001..0017");
+    sqlx::query("SELECT user_id, url, title FROM saved_items LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id FROM sessions LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id, redirect_uris FROM oauth_clients LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT code_hash, code_challenge FROM oauth_codes LIMIT 0").execute(&pool).await.unwrap();
@@ -515,7 +516,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
     assert_eq!(docs.welcome.path, "/docs");
     assert_eq!(docs.pages[0].slug, "getting-started");
     assert!(index.contains("<h1>Welcome to SavedTrail</h1>"));
-    assert!(index.contains("<h2>What is SavedTrail?</h2>"));
+    assert!(index.contains("<h2>Start your library</h2>"));
     assert!(index.contains("rel=\"canonical\" href=\"http://test.local/docs\""));
     assert!(index.contains(&format!("name=\"description\" content=\"{}\"", docs.welcome.description)));
     assert!(!index.contains("href=\"/docs/welcome\""));
@@ -584,8 +585,8 @@ async fn llms_index_links_to_full_documentation(pool: PgPool) {
         assert!(llms.contains(&format!("- [{}](http://test.local{}): {}\n", doc.title, doc.path, doc.description)));
         assert!(full.contains(&format!("\n### {}\n\nSource: http://test.local{}\n", doc.title, doc.path)));
     }
-    assert!(!llms.contains("\n#### What is SavedTrail?\n"));
-    assert!(full.contains("\n#### What is SavedTrail?\n"));
+    assert!(!llms.contains("\n#### Start your library\n"));
+    assert!(full.contains("\n#### Start your library\n"));
 }
 
 #[cfg(not(feature = "docs"))]
