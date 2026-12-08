@@ -2,8 +2,8 @@ use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
-use axum::response::Redirect;
-use maud::{Markup, html};
+use axum::response::{Redirect, Response};
+use maud::html;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -61,7 +61,7 @@ pub async fn page(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
     Query(search_term): Query<Search>,
-) -> Result<Markup, AppError> {
+) -> Result<Response, AppError> {
     let items = search(&state, user.id, &search_term.q).await?;
     let body = html! {section class="page" {
         h1 {"Your library"}
@@ -85,7 +85,7 @@ pub async fn page(
             button {"Save link"}
         }
     }};
-    Ok(views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body }))
+    Ok(crate::routes::html(StatusCode::OK, views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body })))
 }
 
 #[derive(Deserialize)]
@@ -99,7 +99,7 @@ pub async fn import_page(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
     Form(input): Form<ImportPage>,
-) -> Result<Markup, AppError> {
+) -> Result<Response, AppError> {
     let bad = |msg: &str| AppError::Status(StatusCode::BAD_REQUEST, msg.into());
     let credential = input.credential.trim();
     if input.page == 0 || credential.is_empty() || credential.len() > 2048 {
@@ -165,5 +165,5 @@ pub async fn import_page(
         @if rows.len()==50 {p{"To import older saves, enter page " (input.page.saturating_add(1)) " in the library."}}
         a href="/library"{"Back to library"}
     }};
-    Ok(views::layout(&state, views::Page { title: "Import results", path: "/library/import", user: Some(&user), body }))
+    Ok(crate::routes::html(StatusCode::OK, views::layout(&state, views::Page { title: "Import results", path: "/library/import", user: Some(&user), body })))
 }
