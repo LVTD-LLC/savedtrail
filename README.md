@@ -58,11 +58,11 @@ checked-in `.sqlx` metadata; integration tests apply migrations to disposable
 Postgres databases. After SQL changes, run `cargo sqlx prepare --workspace --check`
 against a migrated development database as described in AGENTS.md.
 
-Production deploys (Kamal to prod-1, see `config/deploy.yml` and
-`.github/workflows/deploy.yml`) run only after those checks pass for the same
-main revision.
-On repositories with branch protection, require the reusable Checks job on your
-default branch before merging.
+Checks run once, on the pull request. Branch protection on `main` requires a
+pull request whose `checks / all` passed on a branch that is up to date with
+`main`, so every push to `main` deploys straight away (Kamal to prod-1, see
+`config/deploy.yml` and `.github/workflows/deploy.yml`) without re-running them.
+A manual CI run on `main` runs the checks first, then deploys.
 
 Use **CI → Run workflow → main** for a manual deployment. Projects without a
 hosting overlay run the same checks without deploying.

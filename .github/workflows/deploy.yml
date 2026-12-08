@@ -1,4 +1,5 @@
-# Called by CI after checks pass for the same main revision.
+# Called by CI on pushes to main (checks already passed on the up-to-date PR, enforced
+# by branch protection) and on manual CI runs on main (after checks pass).
 #
 # Builds the image, pushes it to GHCR, joins the tailnet as tag:ci, then
 # deploys to prod-1 with Kamal (config/deploy.yml) over SSH. To redeploy main
