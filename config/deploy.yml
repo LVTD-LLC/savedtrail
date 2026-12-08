@@ -5,19 +5,18 @@
 # environment via .kamal/secrets; nothing secret lives in this file.
 #
 # prod-1 sits behind NAT on pve-lab (195.201.166.171), which forwards public
-# 80/443 to kamal-proxy (routing by host name, automatic TLS) and public 2222
-# to prod-1's SSH (key-only `deploy` user). Over Tailscale it is `prod-1`:22.
+# 80/443 to kamal-proxy (routing by host name, automatic TLS). SSH is reachable
+# only over Tailscale: CI joins the tailnet as tag:ci, which may reach prod-1:22.
 service: savedtrail
 image: lvtd-llc/savedtrail
 
 servers:
   web:
     hosts:
-      - 195.201.166.171
+      - prod-1
 
 ssh:
   user: deploy
-  port: 2222
 
 registry:
   server: ghcr.io
@@ -57,7 +56,7 @@ accessories:
   # Not published on any host port.
   db:
     image: postgres:17-alpine
-    host: 195.201.166.171
+    host: prod-1
     env:
       clear:
         POSTGRES_USER: savedtrail
