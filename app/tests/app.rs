@@ -1760,7 +1760,21 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     let tools = call(&app, rpc("tools/list", serde_json::json!({}))).await;
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["get_account"]);
+    assert_eq!(names, ["get_account", "search_saved_items"]);
+    let (_, other_cookie) = settings_user(&pool, "another@example.com").await;
+    for (session, title) in [(&cookie, "Mine"), (&other_cookie, "Theirs")] {
+        let body = format!("title={title}&url=https://example.com");
+        let (status, _, _) = send(&app, form("/library", &body, Some(session))).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+    }
+    let (_, _, items) = send(&app, bearer("/api/v1/items?q=example", Some(&key))).await;
+    let items: serde_json::Value = serde_json::from_str(&items).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!(items[0]["title"], "Mine");
+    let found =
+        call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":"example"}})))
+            .await;
+    assert_eq!(found["result"]["structuredContent"]["items"], items);
 
     let (status, _, me) = send(&app, bearer("/api/v1/me", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);
