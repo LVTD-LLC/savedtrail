@@ -81,6 +81,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/sign-in/options", post(crate::passkeys::sign_in_options))
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
         .route("/dashboard", get(dashboard))
+        .route("/library/import", post(crate::library::import_page))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))
         .route("/settings", get(crate::settings::page).post(crate::settings::submit))
