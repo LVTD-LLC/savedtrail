@@ -63,28 +63,75 @@ pub async fn page(
     Query(search_term): Query<Search>,
 ) -> Result<Response, AppError> {
     let items = search(&state, user.id, &search_term.q).await?;
-    let body = html! {section class="page" {
-        h1 {"Your library"}
-        form method="get" action="/library" { label {"Find a saved link " input type="search" name="q" value=(search_term.q); } button {"Search"} }
-        @if items.is_empty(){p {"No matching links."}}
-        ul {@for item in items {li {a href=(item.url) {(item.title)} " · " (item.source)}}}
-        h2 {"Import bookmarks"}
-        p {"Import up to 50 at a time. Repeat a page without creating duplicates. Tokens are not stored."}
-        @for (source,label,field,kind) in [("github","GitHub stars","Public GitHub username","text"),("raindrop","Raindrop bookmarks","Raindrop access token","password")] {
-            form method="post" action="/library/import" {
-                input type="hidden" name="provider" value=(source);
-                label {(field) " " input required type=(kind) name="credential" autocomplete="off";}
-                label {"Page " input type="number" min="1" value="1" required name="page";}
-                button {"Import " (label)}
+    let body = html! {
+        section class="page library" {
+            h1 { "Your library" }
+            form class="form lib-search" role="search" method="get" action="/library" {
+                input type="search" name="q" aria-label="Search saved links" placeholder="Search by title, URL or source" value=(search_term.q);
+                button class="btn btn-primary" { "Search" }
+            }
+            @if items.is_empty() {
+                div class="lib-empty" {
+                    @if search_term.q.trim().is_empty() {
+                        strong { "No links saved yet" }
+                        p { "Import bookmarks below or " a href="#save-link" { "save your first link" } "." }
+                    } @else {
+                        strong { "No matching links" }
+                        p { "Try another search or " a href="/library" { "clear the search" } "." }
+                    }
+                }
+            } @else {
+                ul class="lib-links" {
+                    @for item in items {
+                        li {
+                            a href=(item.url) { (item.title) span { (item.url) } }
+                            small { (item.source) }
+                        }
+                    }
+                }
+            }
+            h2 { "Import bookmarks" }
+            p class="muted" { "Import up to 50 links per page. Already saved links are skipped." }
+            div class="lib-sources" {
+                @for (source,label,field,kind,hint) in [
+                    ("github","GitHub stars","Public username","text","octocat"),
+                    ("raindrop","Raindrop","Access token","password","Paste your token")
+                ] {
+                    form class="form lib-source" method="post" action="/library/import" {
+                        h3 {
+                            @if source == "github" { (views::pages::github_logo()) }
+                            @else {
+                                svg viewBox="0 0 24 24" aria-hidden="true" {
+                                    path fill="#329bea" d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {}
+                                    path stroke="white" fill="none" stroke-width="1.5" stroke-linecap="round" d="M8 15q0 3 3 4" {}
+                                }
+                            }
+                            (label)
+                        }
+                        input type="hidden" name="provider" value=(source);
+                        div class="lib-fields" {
+                            label { (field) input required type=(kind) name="credential" autocomplete="off" placeholder=(hint); }
+                            label { "Page" input type="number" min="1" value="1" required name="page"; }
+                        }
+                        p {
+                            @if source == "github" { "Public stars only. No sign-in needed." }
+                            @else {
+                                a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer" { "Get a test token" }
+                                " from your Raindrop app. We don’t store it."
+                            }
+                        }
+                        button class="btn btn-block" { @if source == "github" { "Import GitHub stars" } @else { "Import Raindrop bookmarks" } }
+                    }
+                }
+            }
+            h2 { "Save a link" }
+            form class="form lib-save" method="post" action="/library" {
+                label { "Title" input id="save-link" required name="title" maxlength="500" placeholder="Link title"; }
+                label { "URL" input required type="url" name="url" maxlength="1800" placeholder="https://example.com"; }
+                button class="btn btn-primary" { "Save link" }
             }
         }
-        h2 {"Save a link"}
-        form method="post" action="/library" {
-            label {"Title " input required name="title" maxlength="500"; }
-            label {"Link " input required type="url" name="url" maxlength="1800"; }
-            button {"Save link"}
-        }
-    }};
+    };
     Ok(crate::routes::html(
         StatusCode::OK,
         views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body }),
@@ -103,6 +150,48 @@ pub async fn import_page(
     CurrentUser(user): CurrentUser,
     Form(input): Form<ImportPage>,
 ) -> Result<Response, AppError> {
+    let (request, source) = import_request(&input)?;
+    let response = request
+        .send()
+        .await
+        .map_err(|_| AppError::Status(StatusCode::BAD_GATEWAY, "Source unavailable; retry this page.".into()))?;
+    if !response.status().is_success() {
+        let message = match (source, response.status().as_u16()) {
+            ("GitHub", 404) => "GitHub user not found. Enter the username without @.",
+            ("Raindrop", 401 | 403) => "Raindrop rejected the token. Copy a fresh test token from your app settings.",
+            (_, 429) | ("GitHub", 403) => "Import limit reached. Try again later.",
+            _ => "The source declined this request. Check your details and retry.",
+        };
+        return Err(AppError::Status(StatusCode::BAD_REQUEST, message.into()));
+    }
+    let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
+    let (added, count) = store_page(&state.pool, user.id, source, &data).await?;
+    let body = html! {
+        section class="page library" {
+            h1 { (source) " import" }
+            div class="alert" role="status" {
+                @if count == 0 {
+                    "No bookmarks found on page " (input.page) "."
+                    @if source == "GitHub" { " Only public stars are available from public profiles." }
+                } @else {
+                    "Saved " (added) " of " (count) " links from page " (input.page) "."
+                    @if added < count as u64 { " Duplicates and unsupported links were skipped." }
+                    @if count == 50 { p { "Continue with page " (input.page.saturating_add(1)) " for older bookmarks." } }
+                }
+            }
+            a class="btn btn-primary" href="/library" { "Back to library" }
+        }
+    };
+    Ok(crate::routes::html(
+        StatusCode::OK,
+        views::layout(
+            &state,
+            views::Page { title: "Import results", path: "/library/import", user: Some(&user), body },
+        ),
+    ))
+}
+
+fn import_request(input: &ImportPage) -> Result<(reqwest::RequestBuilder, &'static str), AppError> {
     let bad = |msg: &str| AppError::Status(StatusCode::BAD_REQUEST, msg.into());
     let credential = input.credential.trim();
     if input.page == 0 || credential.is_empty() || credential.len() > 2048 {
@@ -112,7 +201,7 @@ pub async fn import_page(
         .user_agent("SavedTrail bookmark importer")
         .timeout(std::time::Duration::from_secs(8))
         .build()?;
-    let (request, source) = match input.provider.as_str() {
+    Ok(match input.provider.as_str() {
         "github" if credential.len() <= 39 && credential.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') => (
             client.get(format!("https://api.github.com/users/{credential}/starred?per_page=50&page={}", input.page)),
             "GitHub",
@@ -124,22 +213,23 @@ pub async fn import_page(
             "Raindrop",
         ),
         _ => return Err(bad("Choose a supported source and enter a valid account.")),
-    };
-    let response = request
-        .send()
-        .await
-        .map_err(|_| AppError::Status(StatusCode::BAD_GATEWAY, "Source unavailable; retry this page.".into()))?;
-    if !response.status().is_success() {
-        return Err(bad("The source declined the request. Check the account, token or rate limit, then retry."));
-    }
-    let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
+    })
+}
+
+async fn store_page(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    source: &str,
+    data: &serde_json::Value,
+) -> Result<(u64, usize), AppError> {
+    let bad = |msg: &str| AppError::Status(StatusCode::BAD_REQUEST, msg.into());
     let (rows, title_key, url_key) = if source == "GitHub" {
         (data.as_array(), "full_name", "html_url")
     } else {
         (data["items"].as_array(), "title", "link")
     };
     let rows = rows.ok_or_else(|| bad("Unexpected source response; no bookmarks were imported."))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = pool.begin().await?;
     let mut added = 0;
     for row in rows {
         let Some(url) = row[url_key].as_str().and_then(|v| reqwest::Url::parse(v).ok()) else { continue };
@@ -155,7 +245,7 @@ pub async fn import_page(
         added += sqlx::query(
             "INSERT INTO saved_items(user_id,url,title,source) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
         )
-        .bind(user.id)
+        .bind(owner)
         .bind(url.as_str())
         .bind(title)
         .bind(source)
@@ -164,15 +254,56 @@ pub async fn import_page(
         .rows_affected();
     }
     tx.commit().await?;
-    let body = html! {section class="page"{h1{(source) " import"} p{(added) " new links saved from page " (input.page) "."}
-        @if rows.len()==50 {p{"To import older saves, enter page " (input.page.saturating_add(1)) " in the library."}}
-        a href="/library"{"Back to library"}
-    }};
-    Ok(crate::routes::html(
-        StatusCode::OK,
-        views::layout(
-            &state,
-            views::Page { title: "Import results", path: "/library/import", user: Some(&user), body },
-        ),
-    ))
+    Ok((added, rows.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn import_requests_and_saved_links(pool: sqlx::PgPool) {
+        let owner = Uuid::now_v7();
+        sqlx::query("INSERT INTO users (id,email,password_hash) VALUES ($1,'imports@example.com','unused')")
+            .bind(owner)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (provider, credential, endpoint, body, title) in [
+            (
+                "github",
+                "octocat",
+                "https://api.github.com/users/octocat/starred?per_page=50&page=1",
+                json!([{"full_name":"octocat/example","html_url":"https://github.com/octocat/example"}]),
+                "octocat/example",
+            ),
+            (
+                "raindrop",
+                "example-token",
+                "https://api.raindrop.io/rest/v1/raindrops/0?perpage=50&page=0",
+                json!({"result":true,"items":[{"title":"Article","link":"https://example.com/article"}]}),
+                "Article",
+            ),
+        ] {
+            let input = ImportPage { provider: provider.into(), credential: credential.into(), page: 1 };
+            let (request, source) = import_request(&input).unwrap_or_else(|_| panic!("invalid {provider} request"));
+            let request = request.build().unwrap();
+            assert_eq!(request.url().as_str(), endpoint);
+            if provider == "raindrop" {
+                assert_eq!(request.headers()["authorization"], "Bearer example-token");
+            } else {
+                assert!(!request.headers().contains_key("authorization"));
+            }
+            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((1, 1))));
+            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((0, 1))));
+            let stored: String = sqlx::query_scalar("SELECT title FROM saved_items WHERE user_id=$1 AND source=$2")
+                .bind(owner)
+                .bind(source)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(stored, title);
+        }
+    }
 }

@@ -330,3 +330,40 @@ img.account-avatar { object-fit: cover; }
   .settings-toc ul { flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .settings-toc a { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
 }
+
+/* Personal library */
+.library { max-width: 880px; margin-inline: auto; padding-top: 40px; }
+.library h2 { font-size: 21px; margin: 34px 0 7px; }
+.library h3 { display: flex; align-items: center; gap: 9px; font-size: 17px; }
+.library h3 svg { width: 21px; height: 21px; }
+.library p, .lib-links span { font-size: 14px; color: var(--fg-muted); }
+.library p a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.library .form { gap: 12px; margin: 0; min-width: 0; }
+.library .btn, .library input { height: 44px; min-width: 0; }
+.library input { background: var(--bg); }
+.library .btn { align-self: end; justify-content: center; }
+.library .lib-search, .library .lib-save, .lib-fields, .lib-sources {
+  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) auto; margin-top: 16px;
+}
+.lib-empty { margin-top: 16px; padding: 22px; background: var(--bg-soft); border-radius: var(--radius); text-align: center; }
+.lib-links { list-style: none; padding: 0; max-height: 48vh; overflow: auto; }
+.lib-links li { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 4px; border-bottom: 1px solid var(--border); }
+.lib-links a { font-weight: 550; overflow-wrap: anywhere; }
+.lib-links span { display: block; font-weight: 400; }
+.lib-links small { color: var(--accent); }
+.lib-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.lib-source { border: 1px solid var(--border); background: var(--card); padding: 22px; border-radius: var(--radius); box-shadow: var(--shadow); }
+.lib-fields { grid-template-columns: minmax(0, 1fr) 76px; margin-top: 4px; }
+.lib-source p { font-size: 13px; margin-bottom: auto; }
+.lib-source .btn { background: var(--bg); margin-top: 6px; white-space: normal; }
+.lib-source .btn:hover { border-color: var(--accent); color: var(--accent); }
+.library .lib-save { grid-template-columns: 2fr 3fr auto; }
+.library label { min-width: 0; }
+#save-link { scroll-margin-top: 100px; }
+@media (max-width: 720px) {
+  .library { padding-top: 24px; }
+  .library .lib-save, .lib-sources { grid-template-columns: minmax(0, 1fr); }
+  .library input { font-size: 16px; }
+  .lib-source { padding: 16px; }
+  .lib-fields { grid-template-columns: minmax(0, 1fr) 66px; }
+}
