@@ -287,7 +287,7 @@ mod tests {
             ),
         ] {
             let input = ImportPage { provider: provider.into(), credential: credential.into(), page: 1 };
-            let (request, source) = import_request(&input).unwrap();
+            let (request, source) = import_request(&input).unwrap_or_else(|_| panic!("invalid {provider} request"));
             let request = request.build().unwrap();
             assert_eq!(request.url().as_str(), endpoint);
             if provider == "raindrop" {
@@ -295,8 +295,8 @@ mod tests {
             } else {
                 assert!(!request.headers().contains_key("authorization"));
             }
-            assert_eq!(store_page(&pool, owner, source, &body).await.unwrap(), (1, 1));
-            assert_eq!(store_page(&pool, owner, source, &body).await.unwrap(), (0, 1));
+            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((1, 1))));
+            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((0, 1))));
             let stored: String = sqlx::query_scalar("SELECT title FROM saved_items WHERE user_id=$1 AND source=$2")
                 .bind(owner)
                 .bind(source)
