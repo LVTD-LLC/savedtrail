@@ -26,8 +26,7 @@ async function capture(tab) {
         if (!url) continue;
         const id = url.split('/').pop();
         if (permalink && !permalink.endsWith('/' + id)) continue;
-        const author = url.split('/')[3];
-        items.set(id, prepare({url, title: 'X · @' + author + ' — ' + (post.text || id), context: post.text}));
+        items.set(id, preparePost(url, post.text));
     }
     if (items.size > 20) throw new Error('Select up to 20 posts at once.');
     if (items.size) return [...items.values()];

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)\n         ON CONFLICT(user_id,url) DO UPDATE SET\n         title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,\n         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END\n         RETURNING title, context",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context,content) VALUES ($1,$2,$3,'Manual',$4,$7)\n         ON CONFLICT(user_id,url) DO UPDATE SET\n         title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,\n         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,\n         content=CASE WHEN char_length(EXCLUDED.content) >= char_length(saved_items.content)\n                      THEN EXCLUDED.content ELSE saved_items.content END\n         RETURNING title, context",
   "describe": {
     "columns": [
       {
@@ -33,7 +33,8 @@
         "Text",
         "Text",
         "Bool",
-        "Bool"
+        "Bool",
+        "Text"
       ]
     },
     "nullable": [
@@ -41,5 +42,5 @@
       false
     ]
   },
-  "hash": "6c67df59ddfaa48b87a7ac30c7fc408eaebae2267c42ba6752e9a062628b3041"
+  "hash": "e26d6a4328aef477cca2b4cb0220f4f9caccc9aa5f9b2e2455313059c6790d58"
 }

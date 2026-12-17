@@ -707,3 +707,11 @@ Migration 0021 replays connected sources. Each saved URL has owner-editable
 context; save_origins stores provider details separately per owner, URL,
 source and external ID. Raindrop tags, collection paths and notes and GitHub
 topics and descriptions are searchable and visible to authorized agents.
+
+Migration 0025 adds `saved_items.content` for text from any import. Use it for
+the saved material itself, `context` for the owner's notes and `save_origins`
+for provider metadata. The Chrome extension submits visible X post text to
+`POST /library/capture/content` (up to 10,000 characters). Re-importing can
+fill missing content without replacing a longer capture or editing notes.
+Older context is left intact. Library and REST search return the full content.
+MCP searches the full text and returns a preview of up to 500 characters.

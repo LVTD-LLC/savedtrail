@@ -1,5 +1,5 @@
-// Explicit, tab-local session. Observe what the reader brings into view;
-// never move the page, trigger clicks, read X credentials or call X endpoints.
+// Explicit, tab-local session. Scroll the rendered feed without clicking,
+// reading X credentials or calling X endpoints.
 (() => {
     if (!/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/(?:bookmarks|history)(?:\/|[?#]|$)/.test(location.href)) return false;
     const shared = /^\/i\/history(?:\/|$)/.test(location.pathname);
@@ -26,28 +26,39 @@
     const bar = document.createElement('div');
     const status = document.createElement('span');
     status.setAttribute('role','status');
-    const retry = document.createElement('button');
-    retry.textContent = 'Retry';
+    const toggle = document.createElement('button');
     const stop = document.createElement('button');
-    bar.append(status, retry, stop);
+    bar.append(status, toggle, stop);
     root.append(style, bar);
     document.body.append(panel);
 
     const confirmed = new Set();
     const pending = new Map();
-    let busy = false, failed = false, ending = false, closed = false, frame;
+    const stepMs = 500;
+    let timer;
+    let idleMs = 0, settlingMs = 0;
+    let busy = false, failed = '', ending = false, closed = false, paused = false;
+    function stalled() {
+        return idleMs >= 15000;
+    }
     function render() {
         const count = confirmed.size + ' confirmed';
-        status.textContent = 'SavedTrail · ' + count + (failed
-            ? ' · ' + pending.size + ' unsaved. Check your SavedTrail sign-in.'
+        const message = 'SavedTrail · ' + count + (failed
+            ? ' · ' + pending.size + ' unsaved. ' + failed
             : pending.size ? ' · ' + pending.size + ' pending'
-            : ending ? ' · Finished' : ' · Scroll to save more');
-        retry.hidden = !failed;
-        stop.textContent = failed ? 'Discard pending' : ending ? 'Close' : 'Finish';
+            : ending ? ' · Finished'
+            : paused ? ' · Paused'
+            : stalled() ? ' · No more posts loaded'
+            : idleMs >= 2000 ? ' · Waiting for X…' : ' · Auto-scrolling');
+        if (status.textContent !== message) status.textContent = message;
+        toggle.hidden = ending && !failed;
+        toggle.textContent = failed ? 'Retry' : paused || stalled() ? 'Resume' : 'Pause';
+        stop.textContent = failed ? 'Discard pending' : ending || stalled() ? 'Close' : 'Finish';
         stop.disabled = ending && busy;
     }
     function guard(event) {
         if (event.composedPath().includes(panel)) return;
+        if (event.key === 'Tab' && (event.ctrlKey || event.altKey || event.metaKey)) return;
         if (event.type === 'keydown' && !['Enter',' ','ArrowLeft','ArrowRight','Tab'].includes(event.key)) return;
         close();
     }
@@ -59,11 +70,8 @@
         for (const action of actions) window.removeEventListener(action, guard, true);
         closed = true;
         observer.disconnect();
-        cancelAnimationFrame(frame);
-        window.removeEventListener('scroll', schedule, true);
         window.removeEventListener('pagehide', close);
-        document.removeEventListener('visibilitychange', schedule);
-        clearInterval(check);
+        clearTimeout(timer);
         pending.clear();
         panel.remove();
         delete globalThis.savedTrailImport;
@@ -81,8 +89,10 @@
         while (pending.size && active()) {
             const batch = [...pending.entries()].slice(0, 10);
             let count = 0;
+            let error;
             try {
                 const reply = await chrome.runtime.sendMessage({history:batch.map(([, post]) => post)});
+                error = reply?.error;
                 if (Number.isInteger(reply?.confirmed) && reply.confirmed <= batch.length) count = reply.confirmed;
             } catch { /* Leave unacknowledged posts in the queue. */ }
             for (let i = 0; i < count; i++) {
@@ -90,7 +100,7 @@
                 pending.delete(batch[i][0]);
             }
             if (count !== batch.length) {
-                failed = true;
+                failed = error || 'No reply from the extension. Refresh X History and start again.';
                 break;
             }
             render();
@@ -99,51 +109,88 @@
         render();
     }
 
-    function scan() {
-        frame = null;
-        if (!active() || ending || failed || document.hidden) return;
-        for (const article of document.querySelectorAll(':is(main, [role="main"], [data-testid="primaryColumn"]) article[data-testid="tweet"]')) {
-            const rect = article.getBoundingClientRect();
-            if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight ||
-                article.closest('[data-testid="placementTracking"], [role="dialog"]')) continue;
-            const anchor = article.querySelector('a[href*="/status/"] time')?.closest('a');
-            const url = postLink(anchor?.href);
-            if (!url) continue;
-            const id = url.split('/').pop();
-            if (confirmed.has(id) || pending.has(id)) continue;
-            const text = article.querySelector('[data-testid="tweetText"]')?.innerText.trim() || '';
-            // Let partially mounted cards finish rendering before committing.
-            if (!text && !article.querySelector('[data-testid="tweetPhoto"],video,[data-testid="card.wrapper"]')) continue;
-            pending.set(id, {url, text:text.slice(0, 10000)});
+    function step() {
+        let visible = false, incomplete = false;
+        for (const row of postRows()) {
+            const rect = row.getBoundingClientRect();
+            if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) continue;
+            visible = true;
+            const post = readPost(row, true);
+            if (!post) {
+                incomplete = true;
+                continue;
+            }
+            const id = post.url.split('/').pop();
+            if (!confirmed.has(id)) pending.set(id, post);
         }
-        render();
-        void flush();
+        // X recycles off-screen cards. Re-scan the same viewport after the
+        // worker confirms it, then overlap steps so no row falls in a gap.
+        if (pending.size) {
+            idleMs = 0;
+            void flush();
+            return;
+        }
+        // Count only active ticks. A stalled feed and the end of history
+        // look alike, so leave a way to resume either one.
+        idleMs += stepMs;
+        if (idleMs === 2000 || stalled()) render();
+        // A virtualized feed may briefly unmount every row during a load.
+        // Wait there, but don't let one unsupported card block the feed.
+        if (!visible || stalled()) return;
+        if (incomplete && settlingMs < 2000) {
+            settlingMs += stepMs;
+            return;
+        }
+        settlingMs = 0;
+        const before = window.scrollY;
+        window.scrollBy({top: Math.ceil(innerHeight * 0.7), behavior: 'instant'});
+        // Chromium can defer native scroll events until the next paint.
+        // Notify the virtualized timeline when a hidden tab actually moved.
+        if (document.hidden && window.scrollY !== before) {
+            document.dispatchEvent(new Event('scroll', {bubbles:true}));
+        }
     }
-    function schedule() {
-        if (!frame && !ending && !failed) frame = requestAnimationFrame(scan);
+    async function tick() {
+        if (closed) return;
+        if (!active()) return close();
+        if (!ending && !failed && !paused && !stalled()) {
+            if (!busy) step();
+            // Chained page timers can slow to one per minute in hidden tabs.
+            // Only request the next step while this import is running.
+            if (document.hidden && !stalled()) {
+                try {
+                    if (await chrome.runtime.sendMessage({historyTick:true}) === true) {
+                        void tick();
+                        return;
+                    }
+                } catch { /* Fall back to the page timer if the worker restarts. */ }
+            }
+        }
+        if (!closed) timer = setTimeout(tick, stepMs);
     }
     const observer = new MutationObserver(() => {
-        if (!active()) return close();
-        schedule();
+        if (!active()) close();
     });
     observer.observe(document.body, {subtree:true, childList:true, characterData:true,
         attributeFilter:['aria-selected','aria-current','aria-pressed']});
-    window.addEventListener('scroll', schedule, true);
-    document.addEventListener('visibilitychange', schedule);
     window.addEventListener('pagehide', close, {once:true});
-    const check = setInterval(() => { if (!active()) close(); }, 500);
-    retry.onclick = () => {
-        failed = false;
-        void flush();
-        schedule();
+    toggle.onclick = () => {
+        if (failed) {
+            failed = '';
+            void flush();
+        } else {
+            paused = !paused && !stalled();
+            idleMs = 0;
+            render();
+        }
     };
     stop.onclick = () => {
-        if (failed || ending) return close();
+        if (failed || ending || stalled()) return close();
         ending = true;
         observer.disconnect();
         render();
     };
     render();
-    schedule();
+    void tick();
     return true;
 })();

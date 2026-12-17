@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(24), "expected migrations 0001..0024");
+    assert_eq!(latest, Some(25), "expected migrations 0001..0025");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1778,17 +1778,23 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license)
         VALUES ($1,'https://example.com/','GitHub','13','2023-02-01T00:00:00Z','{geo}','{}','Offline atlas','https://maps.example.org/','C++','MIT')", user.id)
         .execute(&pool).await.unwrap();
+    let capture = "title=Imported&url=https://example.com/&content=Fieldwork+observations";
+    assert_eq!(send(&app, form("/library/capture/content", capture, Some(&cookie))).await.0, StatusCode::OK);
     let edit = "url=https://example.com/&context=After+the+talk";
     let (status, _, _) = send(&app, form("/library/context", edit, Some(&other_cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (_, _, other) = send(&app, get("/library?q=research", Some(&other_cookie))).await;
     assert!(!other.contains("Meetup notes"));
-    let (_, _, items) =
-        send(&app, bearer("/api/v1/items?source=raindrop&q=rust+meetup+research+conference+2024-01", Some(&key))).await;
+    let (_, _, items) = send(
+        &app,
+        bearer("/api/v1/items?source=raindrop&q=rust+meetup+research+conference+2024-01+fieldwork", Some(&key)),
+    )
+    .await;
     let items: serde_json::Value = serde_json::from_str(&items).unwrap();
     assert_eq!(items.as_array().unwrap().len(), 1);
     assert_eq!(items[0]["title"], "Mine");
     assert_eq!(items[0]["context"], "conference-Mine");
+    assert_eq!(items[0]["content"], "Fieldwork observations");
     assert_eq!(items[0]["origins"][0]["collections"][0], "Work / Research");
     let (_, _, page) = send(&app, get("/library?q=research", Some(&cookie))).await;
     assert!(page.contains("Meetup notes") && page.contains("#Rust"));
@@ -1801,7 +1807,7 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
         &app,
         rpc(
             "tools/call",
-            serde_json::json!({"name":"search_saved_items","arguments":{"q":"maps.example.org C++ MIT"}}),
+            serde_json::json!({"name":"search_saved_items","arguments":{"q":"maps.example.org C++ MIT fieldwork"}}),
         ),
     )
     .await;
@@ -1810,6 +1816,7 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert!(text.contains("https://example.com") && !text.contains("Theirs"));
     assert!(text.contains("maps.example.org") && text.contains("C++") && text.contains("MIT"));
     assert!(text.contains("conference-Mine") && text.contains("Meetup notes"));
+    assert!(text.contains("Imported content: Fieldwork observations"));
     let (status, _, _) = send(&app, form("/library/context", edit, Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (_, _, page) = send(&app, get("/library?q=talk", Some(&cookie))).await;
@@ -2956,4 +2963,41 @@ async fn chrome_capture_preserves_previous_notes_and_isolates_owners(pool: PgPoo
     let bad = "url=javascript:alert(1)&title=Page";
     assert_eq!(send(&app, form("/library/capture", bad, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
     assert_ne!(send(&app, form("/library/capture", bad, None)).await.0, StatusCode::OK);
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn chrome_capture_keeps_source_content_separate_from_private_context(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "first@example.com").await;
+    let (_, other) = settings_user(&pool, "second@example.com").await;
+    let app = app(pool);
+    let path = "/library/capture/content";
+    let base = "url=https://example.com/post&title=Link";
+    let data = format!("{base}&content=Original+fieldwork+%3Cscript%3E");
+    assert_ne!(send(&app, form(path, &data, None)).await.0, StatusCode::OK);
+    let mut cross_site = form(path, &data, Some(&cookie));
+    cross_site.headers_mut().insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+    assert_eq!(send(&app, cross_site).await.0, StatusCode::FORBIDDEN);
+    let (status, _, body) = send(&app, form(path, &data, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    let item: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(item["context"], "");
+    let edit = format!("{base}&edit_context=My+thoughts&edit_title=Personal");
+    assert_eq!(send(&app, form("/library/capture", &edit, Some(&cookie))).await.0, StatusCode::OK);
+    for text in ["", "Original"] {
+        let data = format!("{base}&content={text}");
+        let (status, _, body) = send(&app, form(path, &data, Some(&cookie))).await;
+        assert_eq!(status, StatusCode::OK);
+        let item: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(item["title"], "Personal");
+        assert_eq!(item["context"], "My thoughts");
+    }
+    let (_, _, page) = send(&app, get("/library?q=fieldwork+thoughts", Some(&cookie))).await;
+    assert!(page.contains("Original fieldwork &lt;script&gt;") && page.contains("My thoughts</textarea>"));
+    assert!(!send(&app, get("/library?q=fieldwork", Some(&other))).await.2.contains("Original fieldwork"));
+    let large = format!("{base}&content={}", "%F0%9F%8C%8D".repeat(10_000));
+    assert_eq!(send(&app, form(path, &large, Some(&cookie))).await.0, StatusCode::OK);
+    for invalid in [format!("{large}x"), format!("{base}&content=bad%00text")] {
+        assert_eq!(send(&app, form(path, &invalid, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
+    }
 }

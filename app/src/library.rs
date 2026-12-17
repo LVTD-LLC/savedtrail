@@ -36,6 +36,8 @@ pub struct Item {
     /// Bounded excerpt, never the entire long transcript in a result list.
     pub transcript_excerpt: Option<String>,
     pub transcript_manual: Option<bool>,
+    /// Text imported from the saved item, independent of the owner's notes.
+    pub content: String,
     pub context: String,
     #[cfg_attr(feature="api",schema(value_type=Vec<Origin>))]
     pub origins: sqlx::types::Json<Vec<Origin>>,
@@ -102,7 +104,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
     let mut items = sqlx::query_as!(
         Item,
         r#"
-        SELECT title, url, source, saved_at, context,
+        SELECT title, url, source, saved_at, context, content,
           (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))
              FROM unnest($3::text[]) word),1)-100) FOR 360)
              FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
@@ -119,6 +121,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
           AND NOT EXISTS (
             SELECT FROM unnest($3::text[]) AS term
             WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0
+            AND strpos(lower(content), lower(term)) = 0
             AND NOT EXISTS (SELECT FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)
                AND strpos(lower(t.body),lower(term))>0)
             AND NOT EXISTS (
@@ -178,6 +181,7 @@ pub struct Capture {
     url: String,
     title: String,
     context: Option<String>,
+    content: Option<String>,
     edit_title: Option<String>,
     edit_context: Option<String>,
 }
@@ -189,7 +193,8 @@ pub struct Details {
 }
 
 /// A second capture must not replace the owner's notes with page text.
-/// Only explicit edits update existing fields, including an intentional clear.
+/// Only explicit edits change the title or context. Keep the more complete
+/// source text if a later capture only sees a collapsed post.
 pub async fn capture(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
@@ -200,19 +205,26 @@ pub async fn capture(
         input.edit_title.as_deref().unwrap_or(&input.title),
         input.edit_context.as_deref().or(input.context.as_deref()),
     )?;
+    let content = input.content.as_deref().unwrap_or_default().trim();
+    if content.contains('\0') || content.chars().count() > 10_000 {
+        return Err(AppError::Status(StatusCode::BAD_REQUEST, "Use up to 10000 characters of content.".into()));
+    }
     let item = sqlx::query_as!(
         Details,
-        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
+        "INSERT INTO saved_items(user_id,url,title,source,context,content) VALUES ($1,$2,$3,'Manual',$4,$7)
          ON CONFLICT(user_id,url) DO UPDATE SET
          title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
-         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END
+         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,
+         content=CASE WHEN char_length(EXCLUDED.content) >= char_length(saved_items.content)
+                      THEN EXCLUDED.content ELSE saved_items.content END
          RETURNING title, context",
         user.id,
         url.as_str(),
         title,
         context,
         input.edit_title.is_some(),
-        input.edit_context.is_some()
+        input.edit_context.is_some(),
+        content
     )
     .fetch_one(&state.pool)
     .await?;
@@ -305,7 +317,7 @@ pub async fn page(
             }
             form class="lookup" role="search" method="get" action="/library" {
                 svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" { circle cx="10" cy="10" r="7" {} path d="m15 15 6 6" {} }
-                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, tags, languages or context" value=(query.q) maxlength="1024";
+                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, content, tags or context" value=(query.q) maxlength="1024";
                 @if !query.source.is_empty(){input type="hidden" name="source" value=(query.source);}
                 @if !query.q.is_empty(){a href=(Search::default().link(&query.source,1)) aria-label="Clear search" { "×" }}
                 button type="submit" { "Search" }
@@ -351,6 +363,7 @@ pub async fn page(
                         details class="save-details" {
                             summary {
                                 @if !item.context.is_empty() { (item.context) }
+                                @else if !item.content.is_empty() { "Content and context" }
                                 @else { "Context" }
                                 @for origin in item.origins.iter() {
                                     @if let Some(language) = &origin.language { " · " (language) }
@@ -358,6 +371,9 @@ pub async fn page(
                                     @for path in &origin.collections { " · " (path) }
                                     @for tag in &origin.tags { " #" (tag) }
                                 }
+                            }
+                            @if !item.content.is_empty() {
+                                p class="origin-note" { strong { "Imported content · " } (item.content) }
                             }
                             @for origin in item.origins.iter() {
                                 p { (origin.source) " · " (origin.saved_at) }

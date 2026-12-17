@@ -1,5 +1,9 @@
 # Changelog
 
+- Store imported text separately from personal notes and search it in Library, REST and MCP. Fix Chrome saves after navigating from X Home to History.
+
+- Import X Bookmarks while browsing other tabs. Automatically scroll after confirmation, with pause, resume and retry. Recognize the new X History layout.
+
 - Allow explicit bookmark import confirmation on X History layouts without selected-tab metadata; guard against switching feeds.
 
 - Recognize the Bookmarks tab on X History; stop on tab changes and never save the History container as a bookmark.

@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, project websites, programming languages, licenses, transcripts, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, imported content, source, date, tags, collections, project websites, programming languages, licenses, transcripts, notes or context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","youtube","manual"]},
@@ -114,11 +114,19 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                     "Use q and source strings, and integer page and limit.",
                 )
             })?;
-            let result = crate::library::search(state, user.id, &query, 10).await?;
+            let mut result = crate::library::search(state, user.id, &query, 10).await?;
             let mut text = format!("{} bookmarks on page {}.", result.items.len(), result.page);
-            for item in &result.items {
+            for item in &mut result.items {
                 use std::fmt::Write;
                 let _ = write!(text, "\n{} · {} · {}\n{}", item.title, item.source, item.saved_at.date(), item.url);
+                // Keep both text and structured tool results bounded.
+                if let Some((end, _)) = item.content.char_indices().nth(500) {
+                    item.content.truncate(end);
+                    item.content.push('…');
+                }
+                if !item.content.is_empty() {
+                    let _ = write!(text, "\nImported content: {}", item.content);
+                }
                 if !item.context.is_empty() {
                     let _ = write!(text, "\nContext: {}", item.context);
                 }
