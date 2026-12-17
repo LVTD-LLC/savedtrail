@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM youtube_flows WHERE session_hash=$1 AND state_hash=$2 AND expires_at>now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcabf19e729b160bcb6643d0b828237b19e8760f70b61b65fb09b5d4f3c45944"
+}

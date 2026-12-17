@@ -430,7 +430,12 @@ p + .connection { border-top: 2px solid var(--fg); margin-top: 20px; }
   .nav-account .brand span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path: inset(50%); }
   .nav-account .account-chevron { display:none; }
   .tools-row { flex-wrap: wrap; }
-  .tools-row nav { gap: 12px; }
+  .tools-row nav { gap: 0 10px; flex-wrap: wrap; }
   .work-head { flex-wrap: wrap; }
   .lookup input::placeholder { font-size: 14px; }
 }
+.playlists { padding-block: 16px; }
+.playlists fieldset { border: 0; padding: 0; max-height: 18rem; overflow: auto; margin: 0 0 12px; min-width: 0; }
+.playlists legend { font-weight: 600; margin-bottom: 8px; }
+.playlists label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; padding-block: 4px; cursor: pointer; }
+.playlists input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(--fg); }

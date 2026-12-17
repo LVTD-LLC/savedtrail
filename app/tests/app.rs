@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(22), "expected migrations 0001..0022");
+    assert_eq!(latest, Some(23), "expected migrations 0001..0023");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -2920,6 +2920,7 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     assert!(!filtered.contains("Rust Notes"));
     let (_, _, integrations) = send(&app, get("/integrations", Some(&cookie))).await;
     assert!(integrations.contains("GitHub stars") && integrations.contains("Raindrop"));
+    assert!(integrations.contains("YouTube") && !integrations.contains("Connect YouTube"));
     assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
 }
 

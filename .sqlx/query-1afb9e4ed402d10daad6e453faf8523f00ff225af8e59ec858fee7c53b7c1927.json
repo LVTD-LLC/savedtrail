@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (id,email,password_hash) VALUES ($1,'yt@example.com','unused')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1afb9e4ed402d10daad6e453faf8523f00ff225af8e59ec858fee7c53b7c1927"
+}

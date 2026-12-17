@@ -39,6 +39,8 @@ pub mod blog;
 #[cfg(feature = "docs")]
 pub mod docs;
 mod errors;
+#[cfg(feature = "auth")]
+pub mod grant;
 pub mod jobs;
 #[cfg(feature = "auth")]
 mod library;
@@ -66,6 +68,8 @@ pub mod vectors;
 #[cfg(feature = "auth")]
 pub mod verification;
 pub mod views;
+#[cfg(feature = "auth")]
+pub mod youtube;
 
 use app_auth::AuthState;
 #[cfg(feature = "auth")]
@@ -100,6 +104,8 @@ pub struct AppState {
     pub email: Option<verification::Client>,
     #[cfg(feature = "auth")]
     pub raindrop: Option<raindrop::Client>,
+    #[cfg(feature = "auth")]
+    pub youtube: Option<grant::Client>,
     /// Configured sign-in providers; each stays off until its `{ID}_CLIENT_ID`
     /// and `{ID}_CLIENT_SECRET` are set. See `social_login.rs`.
     #[cfg(feature = "social-login")]
@@ -279,6 +285,8 @@ pub fn build_configured(
         email: None,
         #[cfg(feature = "auth")]
         raindrop: None,
+        #[cfg(feature = "auth")]
+        youtube: None,
         #[cfg(feature = "social-login")]
         social_login: Default::default(),
         #[cfg(feature = "storage")]

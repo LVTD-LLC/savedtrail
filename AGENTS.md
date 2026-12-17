@@ -38,6 +38,7 @@ app/                 The product. Edit freely.
   src/social_login.rs  optional sign-in providers: sign-up/sign-in, linking from settings, session-bound confirmation
     social_login/google.rs  Google client: authorization URL, code exchange, cached ID-token verification
     social_login/github.rs  GitHub client: OAuth App code exchange, user id and primary email, token revocation
+  src/grant.rs, youtube.rs   encrypted import grants and explicit YouTube playlist sync (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)
   src/jobs.rs          background job kinds and their registry (example: welcome email)
   src/billing.rs       optional hosted Stripe Checkout, subscriptions, portal and signed webhooks
   src/vectors.rs       optional Qdrant vector search: runtime Config, REST client, per-user scoping
