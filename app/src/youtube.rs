@@ -111,15 +111,18 @@ enum ReadError {
     Invalid,
 }
 
-async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &str)]) -> Result<Value, ReadError> {
+async fn list(
+    client: &Client,
+    token: &str,
+    resource: &str,
+    part: &str,
+    params: &[(&str, &str)],
+) -> Result<Value, ReadError> {
     let mut response = client
         .http
         .get(format!("{}/{resource}", client.api))
         .bearer_auth(token)
-        .query(&[
-            ("part", if resource == "playlistItems" { "snippet,status" } else { "snippet" }),
-            ("maxResults", if params.contains(&("playlistId", SHORTS)) { "5" } else { "50" }),
-        ])
+        .query(&[("part", part)])
         .query(params)
         .send()
         .await
@@ -140,15 +143,56 @@ async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &st
     }
     Ok(body)
 }
+// Some accounts get a YouTube 500 for the built-in YS list with snippet/status.
+// Retry once with the ID projection, keeping playlist pagination separate from
+// the videos lookup. A video's upload date is not its bookmark date.
+async fn playlist_page(client: &Client, token: &str, id: &str, cursor: &str) -> Result<Value, ReadError> {
+    let mut params = vec![("playlistId", id), ("maxResults", if id == SHORTS { "5" } else { "50" })];
+    if !cursor.is_empty() {
+        params.push(("pageToken", cursor))
+    }
+    match list(client, token, "playlistItems", "snippet,status", &params).await {
+        Err(ReadError::Http(StatusCode::INTERNAL_SERVER_ERROR)) if id == SHORTS => {}
+        result => return result,
+    }
+    let mut page = list(client, token, "playlistItems", "contentDetails", &params).await?;
+    let ids: Vec<_> = page["items"]
+        .as_array()
+        .ok_or(ReadError::Invalid)?
+        .iter()
+        .filter_map(|item| item["contentDetails"]["videoId"].as_str())
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+        .collect();
+    if ids.is_empty() {
+        return Ok(page);
+    }
+    let metadata = list(client, token, "videos", "snippet,status", &[("id", &ids.join(","))]).await?;
+    let videos = metadata["items"].as_array().ok_or(ReadError::Invalid)?;
+    let mut items = Vec::new();
+    for id in ids {
+        let Some(info) = videos.iter().find(|v| v["id"] == id) else { continue };
+        let snippet = &info["snippet"];
+        items.push(json!({"status":info["status"],"snippet":{
+            "resourceId":{"videoId":id},"title":snippet["title"],
+            "description":snippet["description"],"videoOwnerChannelTitle":snippet["channelTitle"]
+        }}));
+    }
+    if items.is_empty() {
+        return Err(ReadError::Invalid);
+    }
+    page["items"] = Value::Array(items);
+    Ok(page)
+}
+
 async fn playlists(client: &Client, token: &str) -> Result<Choices, AppError> {
     let mut options = Choices::from([("LL".into(), "Liked videos".into())]);
     let mut cursor = String::new();
     for _ in 0..100 {
-        let mut params = vec![("mine", "true")];
+        let mut params = vec![("mine", "true"), ("maxResults", "50")];
         if !cursor.is_empty() {
             params.push(("pageToken", &cursor))
         }
-        let body = list(client, token, "playlists", &params).await.map_err(|_| retry())?;
+        let body = list(client, token, "playlists", "snippet", &params).await.map_err(|_| retry())?;
         for item in body["items"].as_array().ok_or_else(retry)? {
             if let (Some(id), Some(title)) = (item["id"].as_str(), item["snippet"]["title"].as_str()) {
                 options.insert(id.to_owned(), title.replace('\0', ""));
@@ -178,6 +222,32 @@ fn shorts_notice(notice: &str) -> Option<(bool, String)> {
         }
     };
     Some((partial, message))
+}
+
+async fn refresh_choices(
+    state: &SharedState,
+    user: Uuid,
+    client: &Client,
+    access_token: &str,
+    generation: Uuid,
+) -> Result<Choices, AppError> {
+    let fresh = playlists(client, access_token).await?;
+    let encoded = serde_json::to_string(&fresh)?;
+    sqlx::query!(
+        "UPDATE youtube_connections SET choices=$2 WHERE user_id=$1 AND generation=$3",
+        user,
+        encoded,
+        generation
+    )
+    .execute(&state.pool)
+    .await?;
+    Ok(fresh)
+}
+
+pub async fn refresh(State(state): State<SharedState>, CurrentUser(user): CurrentUser) -> Result<Redirect, AppError> {
+    let (client, row, token) = access(&state, user.id).await?;
+    refresh_choices(&state, user.id, client, &token, row.generation).await?;
+    Ok(Redirect::to("/integrations?youtube=refreshed"))
 }
 
 pub async fn panel(
@@ -212,6 +282,8 @@ pub async fn panel(
             } @else {span {"Not configured"}}
         }
         @if let Some(row)=connection{
+            form method="post" action="/integrations/youtube/refresh" {button class="btn" {"Refresh playlists"}}
+            @if notice==Some("refreshed"){p role="status" {"Playlist choices refreshed. Your sync settings haven’t changed."}}
             form class="playlists" method="post" action="/integrations/youtube/select"{
                 input type="hidden" name="generation" value=(row.generation);
                 fieldset {
@@ -342,7 +414,7 @@ async fn check_shorts(state: &SharedState, user: Uuid, generation: &str) -> Resu
     if row.selected.iter().any(|id| id == SHORTS) {
         return Ok(None);
     }
-    let body = match list(client, &token, "playlistItems", &[("playlistId", SHORTS)]).await {
+    let body = match playlist_page(client, &token, SHORTS, "").await {
         Ok(body) => body,
         Err(ReadError::Http(status)) => {
             return Ok(Some(format!("shorts-{}", status.as_u16())));
@@ -367,17 +439,7 @@ pub(crate) async fn page(
 ) -> Result<(Vec<Value>, Option<String>), AppError> {
     let (client, row, access_token) = access(state, user).await?;
     let choices: Choices = if cursor.is_none() {
-        let fresh = playlists(client, &access_token).await?;
-        let encoded = serde_json::to_string(&fresh)?;
-        sqlx::query!(
-            "UPDATE youtube_connections SET choices=$2 WHERE user_id=$1 AND generation=$3",
-            user,
-            encoded,
-            row.generation
-        )
-        .execute(&state.pool)
-        .await?;
-        fresh
+        refresh_choices(state, user, client, &access_token, row.generation).await?
     } else {
         serde_json::from_str(&row.choices)?
     };
@@ -387,11 +449,7 @@ pub(crate) async fn page(
         let next = if index + 1 < row.selected.len() { Some(serde_json::to_string(&(index + 1, ""))?) } else { None };
         return Ok((Vec::new(), next));
     };
-    let mut params = vec![("playlistId", id.as_str())];
-    if !token.is_empty() {
-        params.push(("pageToken", &token))
-    }
-    let body = list(client, &access_token, "playlistItems", &params).await.map_err(|_| retry())?;
+    let body = playlist_page(client, &access_token, id, &token).await.map_err(|_| retry())?;
     let rows = body["items"].as_array().ok_or_else(retry)?.iter().filter_map(|v| video(v, id, title)).collect();
     let next = if let Some(page) = body["nextPageToken"].as_str() {
         Some(serde_json::to_string(&(index, page))?)
