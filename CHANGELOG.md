@@ -1,5 +1,6 @@
 # Changelog
 
+- GitHub signup now imports public stars automatically. Existing users can connect and disconnect stars independently of sign-in from Integrations.
 - Backfill all Raindrop bookmarks and public GitHub stars on connection, then import new links every 24 hours with durable checkpoints, retries, and per-source status.
 - Made Library the signed-in home, moved imports and agent setup to Integrations, and added multi-word search, source filters, dates and pagination to the UI, API and MCP.
 - Fixed invisible Connect Raindrop text in both themes and used the direct Raindrop token endpoint for authorization and refresh.

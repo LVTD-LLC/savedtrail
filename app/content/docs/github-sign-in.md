@@ -16,6 +16,8 @@ Signing in again with the same GitHub account lands on the library, and the
 account keeps working if its GitHub email or username changes, because the
 permanent numeric GitHub user id is what identifies it.
 
+New accounts created with GitHub automatically import public stars. To sync stars without adding GitHub as a sign-in method, select **Connect GitHub** on [Integrations](/integrations). Disconnect there to stop syncing without changing sign-in or deleting links.
+
 People who already have an account connect GitHub from **Account settings**
 after confirming their password; from then on either method signs them in.
 GitHub never joins an existing account on its own: a GitHub sign-in whose

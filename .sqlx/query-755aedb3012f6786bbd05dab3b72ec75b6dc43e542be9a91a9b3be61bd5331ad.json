@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_syncs(user_id,source,github_login,github_id) VALUES ($1,'GitHub',$2,$3) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "755aedb3012f6786bbd05dab3b72ec75b6dc43e542be9a91a9b3be61bd5331ad"
+}

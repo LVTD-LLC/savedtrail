@@ -111,11 +111,16 @@ impl Client {
         #[derive(Deserialize)]
         struct User {
             id: u64,
+            login: String,
         }
         let user: User = bounded_json(self.api(&format!("{}/user", self.api_url), token).await?).await?;
         let emails: Vec<Email> =
             bounded_json(self.api(&format!("{}/user/emails?per_page=100", self.api_url), token).await?).await?;
-        Ok(super::Identity { subject: user.id.to_string(), signup_email: signup_email(&emails) })
+        Ok(super::Identity {
+            subject: user.id.to_string(),
+            github_login: Some(user.login),
+            signup_email: signup_email(&emails),
+        })
     }
 
     async fn api(&self, url: &str, token: &str) -> Result<reqwest::Response, Rejected> {
@@ -129,7 +134,7 @@ impl Client {
             .map_err(|_| Rejected)
     }
 
-    /// OAuth App tokens do not expire; we never store this one, so revoke it.
+    /// Revoke immediately even if the app issues short-lived tokens.
     /// Best effort: a failure does not affect sign-in.
     async fn revoke(&self, token: &str) {
         let _ = self

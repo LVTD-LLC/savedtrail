@@ -197,7 +197,7 @@ impl super::Client for Client {
     fn identify<'a>(&'a self, code: &'a str, verifier: &'a str, nonce: &'a str) -> super::Exchange<'a> {
         Box::pin(async move {
             let claims = self.exchange(code, verifier, nonce).await?;
-            Ok(super::Identity { signup_email: claims.signup_email(), subject: claims.sub })
+            Ok(super::Identity { signup_email: claims.signup_email(), subject: claims.sub, github_login: None })
         })
     }
 }

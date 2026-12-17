@@ -82,7 +82,6 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
         .route("/dashboard", get(|_: CurrentUser| async { Redirect::to("/library") }))
         .route("/integrations", get(crate::library::integrations))
-        .route("/integrations/github/connect", post(crate::sync::connect_github))
         .route("/integrations/github/disconnect", post(crate::sync::disconnect_github))
         .route("/integrations/raindrop/connect", post(crate::raindrop::connect))
         .route("/integrations/raindrop/callback", get(crate::raindrop::callback))

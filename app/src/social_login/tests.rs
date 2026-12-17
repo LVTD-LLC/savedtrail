@@ -111,7 +111,6 @@ async fn start_flow(app: &Router, path: &str, form: &str, session: &str) -> (Str
     let path = format!("/auth/google/callback?state={}&code={}", params["state"], params["nonce"]);
     (path, format!("{}; {session}", cookie(&headers, FLOW_COOKIE)))
 }
-#[cfg(feature = "google")]
 async fn session(pool: &PgPool, user: &User) -> String {
     format!("session={}", sessions::create(pool, user.id, time::Duration::hours(1)).await.unwrap())
 }
@@ -568,6 +567,10 @@ async fn github_signup_creates_a_passwordless_account_and_signs_back_in(pool: Pg
         .unwrap();
     assert!(row.passwordless);
     assert_eq!(row.subject, "583231");
+    let page = send(&app, "/integrations", None, &session).await.2;
+    assert!(page.contains("@octocat") && page.contains("Backfill queued"));
+    let disconnect = "/integrations/github/disconnect";
+    assert_eq!(send(&app, disconnect, Some(""), &session).await.0, StatusCode::SEE_OTHER);
     assert_eq!(*github.revoked.lock().await, ["gho_test_access_token"]);
     let settings = send(&app, "/settings", None, &session).await.2;
     assert!(settings.contains("Confirm with GitHub") && settings.contains("href=\"/settings#github\""));
@@ -576,8 +579,9 @@ async fn github_signup_creates_a_passwordless_account_and_signs_back_in(pool: Pg
     let (path, browser) = start_github_flow(&app, "/auth/github", "", "").await;
     assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
+    assert!(!send(&app, "/integrations", None, &session).await.2.contains("@octocat"));
     // Without a deliverable verified primary email, a new GitHub user is sent to email signup.
-    *github.user.lock().await = serde_json::json!({"id": 99});
+    *github.user.lock().await = serde_json::json!({"id": 99, "login":"other"});
     *github.emails.lock().await =
         serde_json::json!([{"email": "x@users.noreply.github.com", "primary": true, "verified": true}]);
     let (path, browser) = start_github_flow(&app, "/auth/github", "", "").await;
@@ -608,4 +612,30 @@ async fn google_account_links_github_after_confirmation_and_signs_in_with_either
     // With two providers, either can be disconnected after a confirmation.
     let settings = send(&app, "/settings", None, &session).await.2;
     assert!(settings.contains("Disconnect GitHub") && settings.contains("Disconnect Google"));
+}
+
+#[cfg(feature = "github")]
+#[sqlx::test(migrations = "../migrations")]
+async fn github_stars_are_session_bound_and_do_not_grant_login(pool: PgPool) {
+    let owner = users::sign_up(&pool, "owner@example.com", "password123".into()).await.unwrap();
+    let (app, _mock) = github_app(pool.clone()).await;
+    let first = session(&pool, &owner).await;
+    let second = session(&pool, &owner).await;
+    let connect = "/integrations/github/connect";
+    let (path, browser) = start_github_flow(&app, connect, "", &first).await;
+    send(&app, &path, None, &browser.replace(&first, &second)).await;
+    assert!(!send(&app, "/integrations", None, &first).await.2.contains("@octocat"));
+    let (path, browser) = start_github_flow(&app, connect, "username=someoneelse", &first).await;
+    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/integrations");
+    assert!(send(&app, "/integrations", None, &first).await.2.contains("@octocat"));
+    assert!(linked(&pool, owner.id).await.unwrap().is_empty());
+    assert_eq!(
+        sqlx::query!("SELECT github_id FROM source_syncs WHERE user_id=$1", owner.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .github_id
+            .as_deref(),
+        Some("583231")
+    );
 }
