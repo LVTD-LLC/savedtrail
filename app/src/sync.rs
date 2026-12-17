@@ -649,6 +649,7 @@ mod youtube_tests {
     async fn youtube_explicit_grant_selection_pages_and_disconnect(pool: sqlx::PgPool) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let checks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mock=Router::new()
         .route("/token",post(|Form(form):Form<HashMap<String,String>>|async move{
             assert_eq!(form["client_secret"],"test-secret");
@@ -667,13 +668,23 @@ mod youtube_tests {
             Json(json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json!({"transcript":format!("{} 00:25 saffron", "spoken ".repeat(100))}).to_string()}]}}]}))
         }))
         .route("/playlists",get(||async{Json(json!({"items":[{"id":"PL1","snippet":{"title":"Research"}}]}))}))
-        .route("/playlistItems",get(|headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|async move{
+        .route("/playlistItems",get(move |headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|{
+            let checks=checks.clone();
+            async move{
+            use axum::response::IntoResponse;
             assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
-            if q.contains_key("pageToken"){return Json(json!({"items":[]}))}
+            if q["playlistId"]=="YS"{
+                match checks.fetch_add(1,std::sync::atomic::Ordering::SeqCst){
+                    0=>return axum::http::StatusCode::NOT_FOUND.into_response(),
+                    1=>return Json(json!({"items":[]})).into_response(),
+                    _=>{}
+                }
+            }
+            if q.contains_key("pageToken"){return Json(json!({"items":[]})).into_response()}
             let mut page=json!({"items":[{"status":{"privacyStatus":"public"},"snippet":{"title":"A short","resourceId":{"videoId":"video_12345"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
             if q["playlistId"]=="LL"{page["nextPageToken"]="more".into()}
-            Json(page)
-        }));
+            Json(page).into_response()
+        }}));
         let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
         let mut client = crate::grant::Client::new("id".into(), "test-secret".into(), SITE, true).unwrap();
         client.api = format!("http://{addr}");
@@ -728,17 +739,29 @@ mod youtube_tests {
             .await
             .unwrap();
         assert!(!String::from_utf8_lossy(&row.sealed).contains("renew"));
+        for notice in ["shorts-refused", "shorts-empty"] {
+            let res = call(
+                "POST",
+                "/integrations/youtube/select",
+                &first,
+                format!("generation={}&playlist=YS", row.generation),
+            )
+            .await
+            .unwrap();
+            assert_eq!(res.headers()[header::LOCATION], format!("/integrations?youtube={notice}"));
+            assert!(claim(&pool).await.unwrap().is_none());
+        }
         let res = call(
             "POST",
             "/integrations/youtube/select",
             &first,
-            format!("generation={}&playlist=LL&playlist=PL1&playlist=bad", row.generation),
+            format!("generation={}&playlist=LL&playlist=PL1&playlist=YS&playlist=bad", row.generation),
         )
         .await
         .unwrap();
         assert_eq!(res.status(), 303);
         let http = reqwest::Client::new();
-        for expected in [true, true, true, false] {
+        for expected in [true, true, true, true, false] {
             assert_eq!(step(&state, &http, &mut Directory::default()).await.unwrap(), expected);
         }
         let origins =
@@ -746,7 +769,8 @@ mod youtube_tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(origins.len(), 2);
+        assert_eq!(origins.len(), 3);
+        assert_eq!(origins[2].collections, ["Saved Shorts"]);
         assert_eq!(origins[1].collections, ["Research"]);
         assert_eq!(origins[0].note, "Creator\nExample");
         let model = state.transcript.as_ref().unwrap();
