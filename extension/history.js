@@ -3,7 +3,11 @@
 (() => {
     if (!/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/(?:bookmarks|history)(?:\/|[?#]|$)/.test(location.href)) return false;
     const shared = /^\/i\/history(?:\/|$)/.test(location.pathname);
-    if (shared && selectedHistoryTab() !== 'bookmarks') return false;
+    const initialTab = shared ? selectedHistoryTab() : null;
+    if (initialTab === 'likes') return false;
+    // Some X layouts expose no selected-tab state. User explicitly confirmed
+    // Bookmarks in the popup. Stop before any page action could change feeds.
+    const manual = shared && !initialTab;
     if (globalThis.savedTrailImport?.isConnected) return true;
     const start = location.href;
     const panel = document.createElement('div');
@@ -42,7 +46,17 @@
         stop.textContent = failed ? 'Discard pending' : ending ? 'Close' : 'Finish';
         stop.disabled = ending && busy;
     }
+    function guard(event) {
+        if (event.composedPath().includes(panel)) return;
+        if (event.type === 'keydown' && !['Enter',' ','ArrowLeft','ArrowRight','Tab'].includes(event.key)) return;
+        close();
+    }
+    const actions = ['pointerdown', 'click', 'keydown'];
+    if (manual) {
+        for (const action of actions) window.addEventListener(action, guard, true);
+    }
     function close() {
+        for (const action of actions) window.removeEventListener(action, guard, true);
         closed = true;
         observer.disconnect();
         cancelAnimationFrame(frame);
@@ -55,7 +69,10 @@
         delete globalThis.savedTrailImport;
     }
     function active() {
-        return !closed && panel.isConnected && location.href === start && (!shared || selectedHistoryTab() === 'bookmarks');
+        if (closed || !panel.isConnected || location.href !== start) return false;
+        if (!shared) return true;
+        const current = selectedHistoryTab();
+        return manual ? current !== 'likes' : current === 'bookmarks';
     }
     async function flush() {
         if (busy || failed || !pending.size || !active()) return;
@@ -85,7 +102,7 @@
     function scan() {
         frame = null;
         if (!active() || ending || failed || document.hidden) return;
-        for (const article of document.querySelectorAll('main article[data-testid="tweet"]')) {
+        for (const article of document.querySelectorAll(':is(main, [role="main"], [data-testid="primaryColumn"]) article[data-testid="tweet"]')) {
             const rect = article.getBoundingClientRect();
             if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight ||
                 article.closest('[data-testid="placementTracking"], [role="dialog"]')) continue;

@@ -154,8 +154,9 @@ test('X History never saves the container URL, even while the selected tab is un
     const url = 'https://x.com/i/history';
     assert.equal((await collect(url, [], '', 'bookmarks')).length, 0);
     await assert.rejects(collect(url, [], '', 'likes'), /Bookmarks/);
-    await assert.rejects(collect(url, []), /Bookmarks/);
+    assert.equal((await collect(url, [])).length, 0);
     const post = {url:'https://x.com/ann/status/8',text:'Hi'};
+    assert.equal((await collect(url, [post], 'Hi')).length, 0);
     assert.equal((await collect(url, [post], 'Hi', 'bookmarks'))[0].url, post.url);
     await assert.rejects(collect(url, [post], 'Hi', 'likes'), /Bookmarks/);
 });

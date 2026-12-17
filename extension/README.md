@@ -9,7 +9,9 @@ developer account, API key or X password required.
   first to include it as context. Chrome restricts injection on some sites.
 - On a single X post the extension prefers the matching post over replies.
 - On X History → Bookmarks (https://x.com/i/history), the older /i/bookmarks page or a folder, clear your selection and click
-  **Start bookmark import**. Scroll through the posts you want. Finish and
+  **I’m on Bookmarks — start import**. Check the visible feed first.
+  If X does not identify the active tab, clicking outside the progress bar
+  stops the session to avoid capturing another feed. Scroll through the posts you want. Finish and
   wait for pending writes before leaving the page. Retry after a failed save.
   The confirmed count includes existing links. Repeated URLs preserve notes.
   This only saves posts rendered in view. Fast scrolling can miss posts.

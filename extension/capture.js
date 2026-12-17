@@ -12,9 +12,12 @@ async function capture(tab) {
     const link = new URL(page.url);
     const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host);
     const history = onX && /^\/i\/history(?:\/|$)/.test(link.pathname);
-    if (history && result.historyTab !== 'bookmarks') {
+    if (history && result.historyTab === 'likes') {
         throw new Error('Choose Bookmarks in X History, wait for the posts to load, then reopen SavedTrail. No posts saved.');
     }
+    // No reliable tab signal: offer explicit confirmation, never auto-save
+    // a selection or the History container itself.
+    if (history && result.historyTab !== 'bookmarks') return [];
     const bookmarks = history || (onX && /^\/i\/bookmarks(?:\/|$)/.test(link.pathname));
     const permalink = postLink(page.url);
     const items = new Map();

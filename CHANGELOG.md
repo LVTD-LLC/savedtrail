@@ -1,5 +1,7 @@
 # Changelog
 
+- Allow explicit bookmark import confirmation on X History layouts without selected-tab metadata; guard against switching feeds.
+
 - Recognize the Bookmarks tab on X History; stop on tab changes and never save the History container as a bookmark.
 
 - Add opt-in X bookmark history capture as you scroll, with visible text, progress, deduplication and retry without X credentials or API requests.
