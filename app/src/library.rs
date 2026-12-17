@@ -87,11 +87,11 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
-        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop")
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
-            "Use up to 32 words (1024 bytes), source github, raindrop or manual, limit 1–100 and page starting at 1."
+            "Use up to 32 words (1024 bytes), source github, raindrop, youtube or manual, limit 1–100 and page starting at 1."
                 .into(),
         ));
     }
@@ -165,6 +165,7 @@ pub async fn save(
     sqlx::query!(
         "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
         ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,
+        source=CASE WHEN saved_items.source='YouTube' THEN 'Manual' ELSE saved_items.source END,
         context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
         user.id,
         url.as_str(),
@@ -201,9 +202,12 @@ pub async fn annotate(
     Ok(Redirect::to("/library"))
 }
 
-fn symbol(source: &str) -> maud::Markup {
+pub(crate) fn symbol(source: &str) -> maud::Markup {
     match source {
         "GitHub" => views::pages::github_logo(),
+        "YouTube" => {
+            html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path fill-rule="evenodd" d="M5 4H19Q23 4 23 8V16Q23 20 19 20H5Q1 20 1 16V8Q1 4 5 4 M10 8V16L17 12Z" {} }}
+        }
         "Raindrop" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {} }}
         }
@@ -245,7 +249,7 @@ pub async fn page(
             }
             div class="tools-row" {
                 nav aria-label="Filter by source" {
-                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("manual","Manual")] {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("manual","Manual")] {
                         a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
                     }
                 }
@@ -264,7 +268,7 @@ pub async fn page(
                     @if total==0 {
                         (symbol("Manual"))
                         h2 { "Your first bookmark goes here." }
-                        p { "Save a link above or import bookmarks from Raindrop and GitHub." }
+                        p { "Save a link above or import bookmarks from Raindrop, YouTube and GitHub." }
                         a href="/integrations" { "Choose a source →" }
                     } @else {
                         h2 { "No bookmarks found." }
@@ -327,6 +331,7 @@ pub async fn page(
 pub struct Notice {
     github: Option<String>,
     raindrop: Option<String>,
+    youtube: Option<String>,
 }
 pub async fn integrations(
     State(state): State<SharedState>,
@@ -334,6 +339,13 @@ pub async fn integrations(
     Query(notice): Query<Notice>,
 ) -> Result<Response, AppError> {
     let sources = crate::sync::statuses(&state, user.id).await?;
+    let youtube = crate::youtube::panel(
+        &state,
+        user.id,
+        sources.iter().find(|r| r.source == "YouTube"),
+        notice.youtube.as_deref(),
+    )
+    .await?;
     let raindrop = sources.iter().find(|row| row.source == "Raindrop");
     #[cfg(feature = "github")]
     let github_enabled = state.social_login.get("github").is_some();
@@ -354,7 +366,7 @@ pub async fn integrations(
                 _ => {}
             }
             h2 { "Bookmark sources" }
-            p { "Connect once to import your full history. New links sync daily. Disconnecting keeps your saved links." }
+            p { "Connect once to import your full history. New links sync daily. " } (youtube)
             div class="connection" {
                 div {
                     h3 { (symbol("Raindrop")) "Raindrop" }

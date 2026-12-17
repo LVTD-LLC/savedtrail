@@ -1,0 +1,285 @@
+//! SavedTrail connections are not sign-in identities. The OAuth flow belongs
+//! to one session; only its owner can use the resulting encrypted grant.
+use crate::{AppError, SharedState};
+use app_auth::{CurrentUser, sessions};
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+fn retry() -> AppError {
+    AppError::Status(
+        StatusCode::BAD_REQUEST,
+        "YouTube connection unavailable. Return to Integrations and reconnect.".into(),
+    )
+}
+fn session(headers: &HeaderMap) -> Result<Vec<u8>, AppError> {
+    Ok(Sha256::digest(sessions::token_from_headers(headers).ok_or_else(retry)?).to_vec())
+}
+pub async fn connect(
+    State(state): State<SharedState>,
+    _: CurrentUser,
+    headers: HeaderMap,
+) -> Result<Redirect, AppError> {
+    let client = state.youtube.as_ref().ok_or_else(retry)?;
+    let mut random = [0; 32];
+    getrandom::fill(&mut random)?;
+    let token = hex::encode(random);
+    let hash = Sha256::digest(&token).to_vec();
+    sqlx::query!("INSERT INTO youtube_flows(session_hash,state_hash) VALUES ($1,$2) ON CONFLICT(session_hash) DO UPDATE SET state_hash=excluded.state_hash, expires_at=excluded.expires_at",session(&headers)?,hash).execute(&state.pool).await?;
+    let mut url = reqwest::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")?;
+    url.query_pairs_mut()
+        .append_pair("scope", "https://www.googleapis.com/auth/youtube.readonly")
+        .append_pair("access_type", "offline")
+        .append_pair("prompt", "select_account consent")
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client.id)
+        .append_pair("redirect_uri", &client.callback)
+        .append_pair("state", &token);
+    Ok(Redirect::to(url.as_str()))
+}
+#[derive(Deserialize)]
+pub struct Callback {
+    state: Option<String>,
+    code: Option<String>,
+    error: Option<String>,
+}
+pub async fn callback(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    headers: HeaderMap,
+    Query(query): Query<Callback>,
+) -> Result<Response, AppError> {
+    let redirect = |path: &str| Redirect::to(path).into_response();
+    let failed = || redirect("/integrations?youtube=failed");
+    let Some(token) = query.state else { return Ok(failed()) };
+    let client = state.youtube.as_ref().ok_or_else(retry)?;
+    let hash = Sha256::digest(token).to_vec();
+    let session_hash = session(&headers)?;
+    let consumed = sqlx::query!(
+        "DELETE FROM youtube_flows WHERE session_hash=$1 AND state_hash=$2 AND expires_at>now()",
+        session_hash,
+        hash
+    )
+    .execute(&state.pool)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Ok(failed());
+    }
+    if query.error.is_some() {
+        return Ok(redirect("/integrations?youtube=denied"));
+    }
+    let Some(code) = query.code.filter(|s| !s.is_empty() && s.len() <= 4096) else { return Ok(failed()) };
+    let Ok(tokens) = client.exchange(Some(&code), "").await else {
+        tracing::warn!("YouTube token exchange failed");
+        return Ok(redirect("/integrations?youtube=exchange"));
+    };
+    let Ok(options) = playlists(client, &tokens.access_token).await else { return Ok(failed()) };
+    let choices = serde_json::to_string(&options)?;
+    let sealed = client.seal(user.id, &tokens)?;
+    let result=sqlx::query!("INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation) SELECT user_id,$2,now()+$3::bigint * interval '1 second',$5,$6 FROM sessions WHERE token_hash=$1 AND user_id=$4 AND expires_at>now() ON CONFLICT(user_id) DO NOTHING",session_hash,sealed,tokens.expires_in,user.id,choices,Uuid::now_v7()).execute(&state.pool).await?;
+    if result.rows_affected() != 1 {
+        return Ok(failed());
+    }
+    Ok(redirect("/integrations?youtube=connected"))
+}
+pub async fn disconnect(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Redirect, AppError> {
+    sqlx::query!("WITH cancelled AS (DELETE FROM youtube_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM youtube_connections WHERE user_id=$1",user.id).execute(&state.pool).await?;
+    Ok(Redirect::to("/integrations?youtube=disconnected"))
+}
+use crate::grant::Client;
+use maud::{Markup, html};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+type Choices = BTreeMap<String, String>;
+
+async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &str)]) -> Result<Value, AppError> {
+    let mut response = client
+        .http
+        .get(format!("{}/{resource}", client.api))
+        .bearer_auth(token)
+        .query(&[("part", "snippet"), ("maxResults", "50")])
+        .query(params)
+        .send()
+        .await
+        .map_err(|_| retry())?;
+    if !response.status().is_success() {
+        return Err(retry());
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| retry())? {
+        if data.len() + chunk.len() > 4 * 1024 * 1024 {
+            return Err(retry());
+        }
+        data.extend(chunk);
+    }
+    let body: Value = serde_json::from_slice(&data).map_err(|_| retry())?;
+    if !body["items"].is_array() {
+        return Err(retry());
+    }
+    Ok(body)
+}
+async fn playlists(client: &Client, token: &str) -> Result<Choices, AppError> {
+    let mut options = Choices::from([("LL".into(), "Liked videos".into())]);
+    let mut cursor = String::new();
+    for _ in 0..100 {
+        let mut params = vec![("mine", "true")];
+        if !cursor.is_empty() {
+            params.push(("pageToken", &cursor))
+        }
+        let body = list(client, token, "playlists", &params).await?;
+        for item in body["items"].as_array().ok_or_else(retry)? {
+            if let (Some(id), Some(title)) = (item["id"].as_str(), item["snippet"]["title"].as_str()) {
+                options.insert(id.to_owned(), title.replace('\0', ""));
+            }
+        }
+        let Some(next) = body["nextPageToken"].as_str() else { return Ok(options) };
+        cursor = next.to_owned();
+    }
+    Err(retry())
+}
+
+pub async fn panel(
+    state: &SharedState,
+    user: Uuid,
+    status: Option<&crate::sync::Status>,
+    notice: Option<&str>,
+) -> Result<Markup, AppError> {
+    let connection = sqlx::query!("SELECT choices,selected,generation FROM youtube_connections WHERE user_id=$1", user)
+        .fetch_optional(&state.pool)
+        .await?;
+    Ok(html! {
+        @if matches!(notice,Some("failed"|"exchange"|"denied")){div class="alert" role="alert" {"YouTube connection didn’t finish. Check access and try again."}}
+        div class="connection" {
+            div {h3 {(crate::library::symbol("YouTube")) "YouTube"}
+                p {"Videos and Shorts from your playlists and likes. Watch Later isn’t available."}
+                @if let Some(row)=status {p {(row.label())}}
+            }
+            @if connection.is_some(){
+                form method="post" action="/integrations/youtube/disconnect" {button class="btn" {"Disconnect & remove imports"}}
+            } @else if state.youtube.is_some() {
+                form method="post" action="/integrations/youtube/connect"{button class="btn btn-primary" {"Connect YouTube"}}
+            } @else {span {"Not configured"}}
+        }
+        @if let Some(row)=connection{
+            form class="playlists" method="post" action="/integrations/youtube/select"{
+                input type="hidden" name="generation" value=(row.generation);
+                fieldset {
+                    legend {"Choose playlists to sync daily"}
+                    @for (id,title) in serde_json::from_str::<Choices>(&row.choices)? {
+                        div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
+                    }
+                }
+                button class="btn btn-primary" {"Sync selected playlists"}
+            }
+        }
+    })
+}
+
+pub async fn select(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    axum::Form(form): axum::Form<Vec<(String, String)>>,
+) -> Result<Redirect, AppError> {
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query!("SELECT choices,generation FROM youtube_connections WHERE user_id=$1 FOR UPDATE", user.id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(retry)?;
+    let choices: Choices = serde_json::from_str(&row.choices)?;
+    if !form.contains(&("generation".to_string(), row.generation.to_string())) {
+        return Err(retry());
+    }
+    let selected: Vec<_> =
+        choices.into_keys().filter(|id| form.contains(&("playlist".to_string(), id.clone()))).collect();
+    if selected.is_empty() {
+        return Err(AppError::Status(StatusCode::UNPROCESSABLE_ENTITY, "Select at least one playlist.".into()));
+    }
+    sqlx::query!("UPDATE youtube_connections SET selected=$2 WHERE user_id=$1", user.id, &selected)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)
+       ON CONFLICT(user_id,source) DO UPDATE SET lease=NULL,page_no=1,pending_head=NULL,due_at=now(),failure=NULL,last_success=NULL",user.id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Redirect::to("/integrations"))
+}
+
+fn video(item: &Value, playlist: &str, title: &str) -> Option<Value> {
+    let snippet = &item["snippet"];
+    let id = snippet["resourceId"]["videoId"].as_str()?;
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        return None;
+    }
+    let name = snippet["title"].as_str()?;
+    if matches!(name, "Deleted video" | "Private video") {
+        return None;
+    }
+    let channel = snippet["videoOwnerChannelTitle"].as_str().unwrap_or_default();
+    let description = snippet["description"].as_str().unwrap_or_default();
+    Some(json!({"_id":format!("{playlist}:{id}"),"link":format!("https://www.youtube.com/watch?v={id}"),
+        "title":name,"collection_path":title,"created":snippet["publishedAt"],"note":format!("{channel}\n{description}")}))
+}
+
+// Playlist order is user-editable. Walk all pages, not just the first new item.
+pub(crate) async fn page(
+    state: &SharedState,
+    user: Uuid,
+    cursor: Option<&str>,
+) -> Result<(Vec<Value>, Option<String>), AppError> {
+    let client = state.youtube.as_ref().ok_or_else(retry)?;
+    let row = sqlx::query!(
+        "SELECT sealed,expires_at,choices,selected,generation FROM youtube_connections WHERE user_id=$1",
+        user
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(retry)?;
+    let mut tokens = client.open(user, row.sealed)?;
+    if row.expires_at <= time::OffsetDateTime::now_utc() + time::Duration::minutes(1) {
+        tokens = client.exchange(None, &tokens.refresh_token).await?;
+        let sealed = client.seal(user, &tokens)?;
+        sqlx::query!("UPDATE youtube_connections SET sealed=$2,expires_at=now()+$3::bigint * interval '1 second' WHERE user_id=$1 AND generation=$4",user,sealed,tokens.expires_in,row.generation).execute(&state.pool).await?;
+    }
+    let choices: Choices = if cursor.is_none() {
+        let fresh = playlists(client, &tokens.access_token).await?;
+        let encoded = serde_json::to_string(&fresh)?;
+        sqlx::query!(
+            "UPDATE youtube_connections SET choices=$2 WHERE user_id=$1 AND generation=$3",
+            user,
+            encoded,
+            row.generation
+        )
+        .execute(&state.pool)
+        .await?;
+        fresh
+    } else {
+        serde_json::from_str(&row.choices)?
+    };
+    let (index, token): (usize, String) = cursor.map(serde_json::from_str).transpose()?.unwrap_or_default();
+    let id = row.selected.get(index).ok_or_else(retry)?;
+    let Some(title) = choices.get(id) else {
+        let next = if index + 1 < row.selected.len() { Some(serde_json::to_string(&(index + 1, ""))?) } else { None };
+        return Ok((Vec::new(), next));
+    };
+    let mut params = vec![("playlistId", id.as_str())];
+    if !token.is_empty() {
+        params.push(("pageToken", &token))
+    }
+    let body = list(client, &tokens.access_token, "playlistItems", &params).await?;
+    let rows = body["items"].as_array().ok_or_else(retry)?.iter().filter_map(|v| video(v, id, title)).collect();
+    let next = if let Some(page) = body["nextPageToken"].as_str() {
+        Some(serde_json::to_string(&(index, page))?)
+    } else if index + 1 < row.selected.len() {
+        Some(serde_json::to_string(&(index + 1, ""))?)
+    } else {
+        None
+    };
+    Ok((rows, next))
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT choices,selected,generation FROM youtube_connections WHERE user_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "choices",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_connections",
+            "name": "choices"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "selected",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "youtube_connections",
+            "name": "selected"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "generation",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "youtube_connections",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6c28592d5966f311d73d2f2ac7fe0956bf1eab9ae3136d29abf8317757cc0e9a"
+}

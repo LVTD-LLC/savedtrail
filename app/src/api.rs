@@ -359,7 +359,7 @@ mod tests {
 /// Search your bookmarks, newest first. All words must match, in any order.
 #[utoipa::path(get,path="/items",params(
     ("q"=Option<String>,Query,description="Words in titles, URLs, sources, dates, tags, collections, project websites, programming languages, licenses, notes or context"),
-    ("source"=Option<String>,Query,description="github, raindrop or manual"),
+    ("source"=Option<String>,Query,description="github, raindrop, youtube or manual"),
     ("page"=Option<u32>,Query,description="Page starting at 1"),
     ("limit"=Option<u32>,Query,description="1–100 results, default 100")
 ),security(("api_key"=[])),responses((status=200,description="Your links. X-Next-Page is set when more results exist.",body=[crate::library::Item]),(status=400,description="Invalid search")))]

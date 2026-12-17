@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)\n        ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,\n        source=CASE WHEN saved_items.source='YouTube' THEN 'Manual' ELSE saved_items.source END,\n        context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "064ac014195569970641f162a0c7acde387e8bf8db84ccf7a965d89f946a15bb"
+}

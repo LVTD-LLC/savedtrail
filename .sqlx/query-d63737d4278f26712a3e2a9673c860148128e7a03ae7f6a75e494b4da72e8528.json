@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT collections,note FROM save_origins WHERE user_id=$1 ORDER BY collections",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "collections",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "save_origins",
+            "name": "collections"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_origins",
+            "name": "note"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d63737d4278f26712a3e2a9673c860148128e7a03ae7f6a75e494b4da72e8528"
+}

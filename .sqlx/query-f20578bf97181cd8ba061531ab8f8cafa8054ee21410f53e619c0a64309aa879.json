@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE youtube_connections SET sealed=$2,expires_at=now()+$3::bigint * interval '1 second' WHERE user_id=$1 AND generation=$4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f20578bf97181cd8ba061531ab8f8cafa8054ee21410f53e619c0a64309aa879"
+}

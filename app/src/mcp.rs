@@ -86,7 +86,7 @@ pub fn tools() -> Vec<Value> {
             "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, project websites, programming languages, licenses, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
-                "source":{"type":"string","enum":["github","raindrop","manual"]},
+                "source":{"type":"string","enum":["github","raindrop","youtube","manual"]},
                 "limit":{"type":"integer","minimum":1,"maximum":100,"default":10},
                 "page":{"type":"integer","minimum":1,"default":1}
             }},

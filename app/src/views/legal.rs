@@ -9,7 +9,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
 pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "December 8, 2026";
+pub const UPDATED: &str = "December 17, 2026";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -70,6 +70,8 @@ pub fn terms() -> Markup {
                     "period you paid for. For refunds, email " a href={ "mailto:" (CONTACT_EMAIL) } { (CONTACT_EMAIL) } "."
                 }
             }
+            h2 { "YouTube" }
+            p { "If you connect YouTube, you also agree to the " a href="https://www.youtube.com/t/terms" {"YouTube Terms of Service"} "." }
             h2 { "Your content" }
             p {
                 "You keep ownership of what you put into " (super::SITE_NAME) ". You give us permission to store and "
@@ -156,13 +158,16 @@ pub fn privacy() -> Markup {
                     }
                 }
             }
+            h2 { "YouTube imports" }
+            p { "Google sign-in does not connect YouTube. When you choose Connect YouTube, we use YouTube API Services to list your playlists. We encrypt access and refresh tokens and sync selected playlists and likes daily. Video links, titles, descriptions, channel names, playlist names and dates are searchable in your library and by clients you authorize via API or MCP." }
+            p { "Disconnect in Integrations to erase the grant and YouTube data. Links saved separately or with your own notes remain. We remove connections without a successful sync for six days. You can also revoke access in " a href="https://myaccount.google.com/connections" {"Google settings"} ". See the " a href="https://policies.google.com/privacy" {"Google Privacy Policy"} "." }
             h2 { "Who processes it" }
             p { "We share data only with the services that run " (super::SITE_NAME) ":" }
             ul {
                 @if cfg!(feature = "auth") { li { strong { "Mailgun" } " to send verification and account emails." } }
                 @if cfg!(feature = "auth") { li { strong { "Raindrop.io" } " to import bookmarks, tags, collection paths and notes on connection and check for new ones daily. We store encrypted access and refresh tokens until you disconnect or delete your account. Disconnecting keeps imported links. You can also revoke access in Raindrop." } }
                 @if cfg!(feature = "auth") { li { strong { "GitHub stars" } " to import public stars and check daily for new ones. We store the username and numeric ID for syncing until you disconnect or delete the account." } }
-                @if cfg!(feature = "google") { li { strong { "Google" } " to verify your identity when you choose to sign in with Google. We request only your identity and email address, and keep no Google access or refresh tokens." } }
+                @if cfg!(feature = "google") { li { strong { "Google" } " to verify your identity when you choose to sign in with Google. We request only your identity and email address, and keep no tokens from sign-in." } }
                 @if cfg!(feature = "github") { li { strong { "GitHub" } " to verify your identity when you choose to sign in with GitHub. We request only your account identifier, username and email addresses, and revoke GitHub's access token immediately after reading them." } }
                 @if cfg!(feature = "stripe") { li { strong { "Stripe" } " for payments." } }
                 @if cfg!(feature = "posthog") { li { strong { "PostHog" } " for product analytics." } }
