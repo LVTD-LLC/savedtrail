@@ -62,6 +62,8 @@ mod structured_data;
 #[cfg(feature = "auth")]
 pub mod sync;
 #[cfg(feature = "auth")]
+pub mod transcript;
+#[cfg(feature = "auth")]
 pub mod two_factor;
 #[cfg(feature = "qdrant")]
 pub mod vectors;
@@ -106,6 +108,8 @@ pub struct AppState {
     pub raindrop: Option<raindrop::Client>,
     #[cfg(feature = "auth")]
     pub youtube: Option<grant::Client>,
+    #[cfg(feature = "auth")]
+    pub transcript: Option<transcript::Client>,
     /// Configured sign-in providers; each stays off until its `{ID}_CLIENT_ID`
     /// and `{ID}_CLIENT_SECRET` are set. See `social_login.rs`.
     #[cfg(feature = "social-login")]
@@ -287,6 +291,8 @@ pub fn build_configured(
         raindrop: None,
         #[cfg(feature = "auth")]
         youtube: None,
+        #[cfg(feature = "auth")]
+        transcript: None,
         #[cfg(feature = "social-login")]
         social_login: Default::default(),
         #[cfg(feature = "storage")]

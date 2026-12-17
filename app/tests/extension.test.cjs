@@ -26,7 +26,7 @@ test('no browsing history, persistent X access or cookies', () => {
 const vm = require('node:vm');
 const fs = require('node:fs');
 async function collect(url, posts, highlighted = '') {
-    const chrome = {
+    const chrome = {runtime:{onMessage:{addListener() {}}},
         action: {onClicked: {addListener() {}}},
         scripting: {executeScript: async () => [{result: {url, posts, highlighted}}]}
     };
@@ -55,4 +55,28 @@ test('normal URLs preserve highlights and ignore post-like cards', async () => {
     const [item] = await collect('https://example.org/', [], 'my quote');
     assert.equal(item.context, 'my quote');
     assert.equal(item.title, 'Example');
+});
+
+test('review opens locally even when library is offline and draft is consumed only once', async () => {
+    let handler, clicked, opened;
+    const runtime = {
+        getURL: name => 'chrome-extension://test/' + name,
+        onMessage: {addListener(fn) { handler = fn; }}
+    };
+    const chrome = {
+        runtime, action:{onClicked:{addListener(fn) { clicked = fn; }}},
+        tabs:{create({url}) { opened = url; }},
+        scripting:{executeScript: async () => [{result:{url:'https://example.org/', highlighted:'private', posts:[]}}]}
+    };
+    const scope = vm.createContext({chrome, URL, prepare, postLink, importScripts() {}, crypto:require('node:crypto'), setTimeout() {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    await clicked({url:'https://example.org/', title:'secret', id:1});
+    assert.match(opened, /^chrome-extension:\/\/test\/review\.html#[0-9a-f-]+$/);
+    const id = opened.split('#')[1];
+    let result;
+    handler(id, {url:'https://example.org/'}, () => assert.fail());
+    handler(id, {url:opened}, r => result = r);
+    assert.equal(result.items[0].context, 'private');
+    handler(id, {url:opened}, r => result = r);
+    assert.equal(result, null);
 });

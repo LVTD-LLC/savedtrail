@@ -1,4 +1,4 @@
-importScripts('model.js', 'review.js');
+importScripts('model.js');
 
 // Runs once in the active tab. Never scroll, follow links or call X endpoints.
 function readSelection(isBookmarks, permalink) {
@@ -49,18 +49,17 @@ async function openReview(tab) {
     } catch (error) {
         message = error.message || 'Open a web page and try again.';
     }
-    const library = await chrome.tabs.create({url: 'https://savedtrail.com/library'});
-    // Wait for the final document, not the initial about:blank or a login redirect.
-    for (let attempt = 0; attempt < 100; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 150));
-        const current = await chrome.tabs.get(library.id);
-        if (current.status !== 'complete' || !current.url) continue;
-        if (new URL(current.url).origin !== 'https://savedtrail.com') return;
-        await chrome.scripting.executeScript({
-            target: {tabId: library.id}, func: review, args: [items, message]
-        });
-        return;
-    }
+    const id = crypto.randomUUID();
+    pending.set(id, {items, message});
+    setTimeout(() => pending.delete(id), 30000);
+    await chrome.tabs.create({url: chrome.runtime.getURL('review.html#' + id)});
 }
 
+// One-shot handoff: no page content, titles or URLs in history or storage.
+const pending = new Map();
+chrome.runtime.onMessage.addListener((id, sender, respond) => {
+    if (sender.url !== chrome.runtime.getURL('review.html#' + id)) return;
+    respond(pending.get(id) || null);
+    pending.delete(id);
+});
 chrome.action.onClicked.addListener(openReview);

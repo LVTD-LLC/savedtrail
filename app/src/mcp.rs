@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, project websites, programming languages, licenses, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, project websites, programming languages, licenses, transcripts, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","youtube","manual"]},
@@ -121,6 +121,9 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                 let _ = write!(text, "\n{} · {} · {}\n{}", item.title, item.source, item.saved_at.date(), item.url);
                 if !item.context.is_empty() {
                     let _ = write!(text, "\nContext: {}", item.context);
+                }
+                if let Some(excerpt) = item.transcript_excerpt.as_ref().filter(|s| !s.is_empty()) {
+                    let _ = write!(text, "\nTranscript excerpt: {excerpt}");
                 }
                 for origin in item.origins.iter() {
                     let _ = write!(

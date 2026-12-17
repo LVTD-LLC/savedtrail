@@ -160,7 +160,7 @@ pub fn privacy() -> Markup {
             }
             h2 { "YouTube imports" }
             p { "Google sign-in does not connect YouTube. When you choose Connect YouTube, we use YouTube API Services to list your playlists. We encrypt access and refresh tokens and sync selected playlists and likes daily. Video links, titles, descriptions, channel names, playlist names and dates are searchable in your library and by clients you authorize via API or MCP." }
-            p { "Disconnect in Integrations to erase the grant and YouTube data. Links saved separately or with your own notes remain. We remove connections without a successful sync for six days. You can also revoke access in " a href="https://myaccount.google.com/connections" {"Google settings"} ". See the " a href="https://policies.google.com/privacy" {"Google Privacy Policy"} "." }
+            p { "Pasted transcripts are searchable. With your separate permission, we send public video URLs to Google Gemini to generate searchable transcripts. Your playlist names and OAuth credentials are not sent to Gemini. Search results can include transcript excerpts. Disable transcription and sync to remove automatic transcripts. Disconnect in Integrations to erase the grant and YouTube data. Links saved separately or with your own notes remain. We remove connections without a successful sync for six days. You can also revoke access in " a href="https://myaccount.google.com/connections" {"Google settings"} ". See the " a href="https://policies.google.com/privacy" {"Google Privacy Policy"} "." }
             h2 { "Who processes it" }
             p { "We share data only with the services that run " (super::SITE_NAME) ":" }
             ul {

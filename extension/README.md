@@ -13,17 +13,17 @@ developer account, API key or X password required.
   This is selection capture, not automatic sync, scrolling or archive export.
   Check the review list: X can remove off-screen posts or change its markup.
   Media, threads, folder membership and original bookmark dates aren't imported.
-- In the new Library tab edit titles and context, uncheck unwanted links and
+- In the extension preview edit titles and context, uncheck unwanted links and
   confirm. Titles are clipped to 500 UTF-8 bytes, context to 4,000 characters.
   Existing links get updated titles; clear context to preserve previous notes.
   Saves use the browser's signed-in account and appear as Manual. If prompted
   to sign in, return to the original page and invoke the extension again.
 
 Only the action grants temporary access to the current tab. The extension
-has ongoing host permission only on savedtrail.com to open the review and
+has ongoing host permission only on savedtrail.com to check sign-in and
 submit the library form. No cookies API, background polling, local storage
 or third-party analytics. Review sensitive URL parameters and private text:
 saved content becomes searchable by your connected agents.
 
 Run `node --test app/tests/extension.test.cjs` from the repo root.
-To package, zip the manifest, JavaScript and icons at the ZIP root.
+To package, zip the manifest, HTML, JavaScript and icons at the ZIP root.

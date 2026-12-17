@@ -33,6 +33,9 @@ pub struct Origin {
 #[derive(Serialize)]
 #[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
 pub struct Item {
+    /// Bounded excerpt, never the entire long transcript in a result list.
+    pub transcript_excerpt: Option<String>,
+    pub transcript_manual: Option<bool>,
     pub context: String,
     #[cfg_attr(feature="api",schema(value_type=Vec<Origin>))]
     pub origins: sqlx::types::Json<Vec<Origin>>,
@@ -100,6 +103,10 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
         Item,
         r#"
         SELECT title, url, source, saved_at, context,
+          (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))
+             FROM unnest($3::text[]) word),1)-100) FOR 360)
+             FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
+          (SELECT t.manual FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'source',o.source,'saved_at',o.saved_at,'tags',o.tags,
             'homepage',o.homepage,'language',o.language,'license',o.license,
@@ -112,6 +119,8 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
           AND NOT EXISTS (
             SELECT FROM unnest($3::text[]) AS term
             WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0
+            AND NOT EXISTS (SELECT FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)
+               AND strpos(lower(t.body),lower(term))>0)
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
               AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.homepage,o.language,o.license,
@@ -300,6 +309,28 @@ pub async fn page(
                                 p { (origin.source) " · " (origin.saved_at) }
                                 @if let Some(site) = &origin.homepage { p { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } } }
                                 @if !origin.note.is_empty() { p class="origin-note" { (origin.note) } }
+                            }
+                            @if let Some(manual)=item.transcript_manual{
+                                @if let Some(excerpt)=&item.transcript_excerpt{
+                                    @if excerpt.is_empty(){p {"No speech detected."}} @else {
+                                        p class="origin-note" {strong {@if manual {"Transcript · "} @else {"AI transcript · "}} (excerpt)}
+                                        @if let Some(seconds)=crate::transcript::timestamp(excerpt){
+                                            a href={(item.url) "&t=" (seconds) "s"} target="_blank" rel="noopener noreferrer" {"Play from " (seconds/60) ":" (format!("{:02}",seconds%60)) " ↗"}
+                                        }
+                                    }
+                                }
+                                form class="form" method="post" action="/library/transcript" {
+                                    input type="hidden" name="url" value=(item.url);
+                                    label {"Add or replace transcript" textarea name="body" required placeholder="Paste authorized text, VTT or SRT (up to 500 KB)" {}}
+                                    button class="btn" {"Save transcript"}
+                                }
+                                @if item.transcript_excerpt.is_some(){
+                                    form method="post" action="/library/transcript" {
+                                        input type="hidden" name="url" value=(item.url);
+                                        input type="hidden" name="body" value="";
+                                        button class="btn" {"Remove transcript"}
+                                    }
+                                }
                             }
                             form class="form" method="post" action="/library/context" {
                                 input type="hidden" name="url" value=(item.url);

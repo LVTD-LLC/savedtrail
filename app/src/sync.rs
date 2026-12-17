@@ -307,6 +307,18 @@ impl Task {
             let saved = date.as_str().and_then(|v| OffsetDateTime::parse(v, &Rfc3339).ok());
             let inserted=sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,saved_at) VALUES ($1,$2,$3,$4,COALESCE($5,now())) ON CONFLICT DO NOTHING",
                 self.user_id,link.as_str(),title,self.source,saved).execute(&mut *tx).await?;
+            if self.source == "YouTube" {
+                sqlx::query!(
+                    "INSERT INTO youtube_transcripts(user_id,url,public_video) VALUES ($1,$2,$3)
+              ON CONFLICT(user_id,url) DO UPDATE SET public_video=excluded.public_video,
+              body=CASE WHEN excluded.public_video OR youtube_transcripts.manual THEN youtube_transcripts.body END",
+                    self.user_id,
+                    link.as_str(),
+                    item["public_video"] == true
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
             if self.source == "YouTube" && inserted.rows_affected() == 0 {
                 sqlx::query!(
                     "UPDATE saved_items SET title=$3 WHERE user_id=$1 AND url=$2 AND source='YouTube'",
@@ -648,11 +660,17 @@ mod youtube_tests {
                 Json(json!({"access_token":"first","refresh_token":"renew","expires_in":30}))
             }
         }))
+         .route("/generate",post(|headers:axum::http::HeaderMap,Json(data):Json<Value>|async move{
+            assert_eq!(headers["x-goog-api-key"],"test-key");
+            assert!(headers.get(header::AUTHORIZATION).is_none());
+            assert_eq!(data["contents"][0]["parts"][0]["file_data"]["file_uri"],"https://www.youtube.com/watch?v=video_12345");
+            Json(json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json!({"transcript":format!("{} 00:25 saffron", "spoken ".repeat(100))}).to_string()}]}}]}))
+        }))
         .route("/playlists",get(||async{Json(json!({"items":[{"id":"PL1","snippet":{"title":"Research"}}]}))}))
         .route("/playlistItems",get(|headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|async move{
             assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
             if q.contains_key("pageToken"){return Json(json!({"items":[]}))}
-            let mut page=json!({"items":[{"snippet":{"title":"A short","resourceId":{"videoId":"video_123"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
+            let mut page=json!({"items":[{"status":{"privacyStatus":"public"},"snippet":{"title":"A short","resourceId":{"videoId":"video_12345"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
             if q["playlistId"]=="LL"{page["nextPageToken"]="more".into()}
             Json(page)
         }));
@@ -671,6 +689,8 @@ mod youtube_tests {
         );
         drop(r);
         std::sync::Arc::get_mut(&mut state).unwrap().youtube = Some(client);
+        std::sync::Arc::get_mut(&mut state).unwrap().transcript =
+            Some(crate::transcript::Client::new("test-key".into(), format!("http://{addr}/generate")).unwrap());
         let app = crate::routes::router(state.clone());
         let user = Uuid::now_v7();
         sqlx::query!("INSERT INTO users (id,email,password_hash) VALUES ($1,'yt@example.com','unused')", user)
@@ -729,6 +749,38 @@ mod youtube_tests {
         assert_eq!(origins.len(), 2);
         assert_eq!(origins[1].collections, ["Research"]);
         assert_eq!(origins[0].note, "Creator\nExample");
+        let model = state.transcript.as_ref().unwrap();
+        assert!(!model.step(&pool).await.unwrap());
+        let res = call(
+            "POST",
+            "/integrations/youtube/select",
+            &first,
+            format!("generation={}&playlist=LL&playlist=PL1&transcribe=yes", row.generation),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.status(), 303);
+        assert!(model.step(&pool).await.unwrap());
+        assert!(!model.step(&pool).await.unwrap());
+        let mut query =
+            crate::library::Search { q: "saffron Research".into(), source: "youtube".into(), ..Default::default() };
+        let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
+        assert_eq!(found.items.len(), 1);
+        let excerpt = found.items[0].transcript_excerpt.as_ref().unwrap();
+        assert!(excerpt.contains("saffron") && excerpt.len() <= 360);
+        assert!(crate::library::search(&state, Uuid::now_v7(), &query, 10).await.ok().unwrap().items.is_empty());
+        let res = call(
+            "POST",
+            "/library/transcript",
+            &first,
+            "url=https://www.youtube.com/watch?v=video_12345&body=WEBVTT%0Aedited+subtitle".into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.status(), 303);
+        query.q = "edited Creator".into();
+        let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
+        assert_eq!(found.items[0].transcript_manual, Some(true));
         let res = call("POST", "/integrations/youtube/disconnect", &first, String::new()).await.unwrap();
         assert_eq!(res.status(), 303);
         assert!(statuses(&state, user).await.unwrap().is_empty());
