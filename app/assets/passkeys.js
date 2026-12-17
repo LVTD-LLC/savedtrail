@@ -142,7 +142,7 @@
       );
       if (!result.ok) throw await failure(result);
       const { redirect } = await result.json();
-      location.assign(redirect || '/dashboard');
+      location.assign(redirect || '/library');
     };
     button.addEventListener('click', async () => {
       button.disabled = true;

@@ -342,7 +342,7 @@ To prepare shared-crate test queries as well, pass the Cargo workspace flag too:
 
 The `auth` Cargo feature defaults on. It gates every account surface in the
 app: the sign-up, verification, sign-in, sign-out, passkey and two-factor
-routes, `/dashboard`, `/settings`, `/admin` (modules `admin`, `passkeys`,
+routes, `/library`, `/integrations`, `/settings`, `/admin` (modules `admin`, `passkeys`,
 `settings`, `two_factor`, `verification` and their views), the `auth_origin`
 guard, the navbar's account menu and sign-in buttons, `AppState::email` and
 `AppState::rp`, the `admin` CLI command, the session and verification cleanup
@@ -606,7 +606,7 @@ them from their own servers; `/oauth/authorize` stays behind it and in
 URI cannot be trusted renders the refusal page and never redirects; every
 other failure redirects to the client with `error`. An anonymous visitor's
 request is kept in the `oauth_continue` cookie (public parameters only) and
-the dashboard, where every sign-in and sign-up path lands, resumes it once.
+the library, where every sign-in and sign-up path lands, resumes it once.
 `WWW-Authenticate` on a 401 points at `/.well-known/oauth-protected-resource`
 (or `/mcp` under it), which is how MCP clients find the server; keep that
 header on every unauthenticated API response. Connected apps are listed and

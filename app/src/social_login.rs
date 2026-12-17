@@ -340,7 +340,7 @@ async fn start(
     provider: &'static str,
 ) -> Result<Response, AppError> {
     if user.is_some() {
-        return Ok(Redirect::to("/dashboard").into_response());
+        return Ok(Redirect::to("/library").into_response());
     }
     begin(&state, provider, "login", None).await
 }
@@ -476,7 +476,7 @@ async fn finish(
         return Ok(login_notice(provider, "failed"));
     }
     if flow.purpose == "login" && user.is_some() {
-        return Ok(Redirect::to("/dashboard").into_response());
+        return Ok(Redirect::to("/library").into_response());
     }
     let Some(code) = query.code.filter(|c| !c.is_empty() && c.len() <= 4096) else {
         return Ok(login_notice(provider, "failed"));
@@ -589,7 +589,7 @@ async fn issue_login(
             serde_json::json!({ "method": provider }),
         );
         let _ = created;
-        (sessions::session_cookie(&token, ttl, state.cfg.secure_cookies()), "/dashboard")
+        (sessions::session_cookie(&token, ttl, state.cfg.secure_cookies()), "/library")
     };
     Ok(([(header::SET_COOKIE, cookie)], Redirect::to(destination)).into_response())
 }

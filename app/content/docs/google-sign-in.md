@@ -12,7 +12,7 @@ With the `google` Cargo feature on (the default) and a Google client
 configured, the sign-up and sign-in pages show a **Continue with Google**
 button below the email form. People with a Gmail or Google Workspace address
 can create an account with one click: no password, no verification code.
-Signing in again with the same Google account lands on the dashboard, and the
+Signing in again with the same Google account lands on the library, and the
 account keeps working if its Google email changes, because the permanent
 Google account identifier is what identifies it.
 

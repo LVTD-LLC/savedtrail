@@ -1,11 +1,5 @@
-#[cfg(feature = "auth")]
-use app_auth::User;
 use maud::{Markup, html};
-#[cfg(feature = "auth")]
-use time::macros::format_description;
-
-/// Placeholder homepage. Replace the copy, keep the shape: one idea per
-/// screen, headlines in plain words (AGENTS.md, "Landing page").
+/// Public homepage.
 pub fn home() -> Markup {
     html! {
         section class="hero screen" {
@@ -29,27 +23,6 @@ pub fn home() -> Markup {
 /// The call to action of a site without accounts.
 fn contact_button() -> Markup {
     html! { a class="btn btn-primary btn-lg" href={ "mailto:" (super::legal::CONTACT_EMAIL) } { "Get in touch" } }
-}
-
-#[cfg(feature = "auth")]
-pub fn dashboard(user: &User) -> Markup {
-    let billing_enabled = cfg!(feature = "stripe");
-    let joined = user.created_at.format(format_description!("[day] [month repr:long] [year]")).unwrap_or_default();
-    html! {
-        section class="page" {
-            h1 { "Dashboard" }
-            a class="btn btn-primary" href="/library" { "Open your library" }
-            @if billing_enabled { a class="btn" href="/billing" { "Billing" } }
-            p class="lede" { "You're signed in as " strong { (user.email) } "." }
-            div class="panel" {
-                dl {
-                    dt { "Email" } dd { (user.email) }
-                    dt { "Member since" } dd { (joined) }
-                    dt { "User ID" } dd { code { (user.id) } }
-                }
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,7 +175,7 @@ pub fn billing(
                     p class="muted small" { "Update your payment method, view invoices, or cancel your subscription on Stripe." }
                 }
             } @else if !status.is_admin { p { "Billing is not configured yet." } }
-            a href="/dashboard" { "Back to dashboard" }
+            a href="/library" { "Back to library" }
         }
     }
 }

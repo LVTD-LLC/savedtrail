@@ -12,7 +12,7 @@
 //! - [`two_factor`] authenticator-app enrolment and the sign-in code prompt
 //! - [`social_login`] optional Google and GitHub sign-in, linking and session-bound confirmation
 //!
-//! Accounts (sign-up, sign-in, settings, the dashboard, admin) are the `auth`
+//! Accounts (sign-up, sign-in, settings, the library, admin) are the `auth`
 //! feature; without it the app is a public site and nobody can sign in.
 //! - [`vectors`] optional vector search on Qdrant, scoped per user
 

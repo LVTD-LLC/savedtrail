@@ -12,7 +12,7 @@ With the `github` Cargo feature on (the default) and a GitHub OAuth App
 configured, the sign-up and sign-in pages show a **Continue with GitHub**
 button below the email form. People whose primary GitHub email is verified
 can create an account with one click: no password, no verification code.
-Signing in again with the same GitHub account lands on the dashboard, and the
+Signing in again with the same GitHub account lands on the library, and the
 account keeps working if its GitHub email or username changes, because the
 permanent numeric GitHub user id is what identifies it.
 

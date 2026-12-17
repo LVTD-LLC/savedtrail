@@ -205,7 +205,7 @@ pub async fn challenge_get(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     if user.is_some() {
-        return Ok(Redirect::to("/dashboard").into_response());
+        return Ok(Redirect::to("/library").into_response());
     }
     match two_factor::token_from_headers(&headers) {
         Some(token) if two_factor::challenge_pending(&state.pool, token).await? => {

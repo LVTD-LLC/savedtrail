@@ -356,12 +356,22 @@ mod tests {
     }
 }
 
-/// Search the saved links belonging to the authenticated account.
-#[utoipa::path(get,path="/items",params(("q"=Option<String>,Query,description="Search titles, URLs and sources")),security(("api_key"=[])),responses((status=200,description="Up to 100 of your saved links")))]
+/// Search your bookmarks, newest first. All words must match, in any order.
+#[utoipa::path(get,path="/items",params(
+    ("q"=Option<String>,Query,description="Words in titles, URLs or sources"),
+    ("source"=Option<String>,Query,description="github, raindrop or manual"),
+    ("page"=Option<u32>,Query,description="Page starting at 1"),
+    ("limit"=Option<u32>,Query,description="1–100 results, default 100")
+),security(("api_key"=[])),responses((status=200,description="Your links. X-Next-Page is set when more results exist.",body=[crate::library::Item]),(status=400,description="Invalid search")))]
 async fn saved_items(
     State(state): State<SharedState>,
     ApiUser(user): ApiUser,
     axum::extract::Query(query): axum::extract::Query<crate::library::Search>,
 ) -> Result<Response, ApiError> {
-    Ok(axum::Json(crate::library::search(&state, user.id, &query.q).await?).into_response())
+    let result = crate::library::search(&state, user.id, &query, 100).await?;
+    let mut response = axum::Json(result.items).into_response();
+    if let Some(next) = result.next_page {
+        response.headers_mut().insert("x-next-page", next.into());
+    }
+    Ok(response)
 }
