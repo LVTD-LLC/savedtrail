@@ -1,5 +1,7 @@
 # Changelog
 
+- Save the active tab, highlighted passages and selected X bookmarks instantly with the Chrome toolbar or Alt+Shift+S; autosave edits while preserving existing notes on repeat captures.
+
 - Import and search GitHub project websites, primary languages and SPDX licenses in Library, REST and MCP. Reprocess connected GitHub feeds without duplicating links.
 
 - Preserve Raindrop tags, nested collection paths and notes alongside GitHub topics and descriptions. Add editable private context and search across sources in Library, REST and MCP.
