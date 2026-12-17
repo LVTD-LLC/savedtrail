@@ -2,15 +2,24 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Review bookmarks · SavedTrail</title>
+<title>Save · SavedTrail</title>
 <style>
-body {background:#f4f4f3;color:#171717;font:15px system-ui;margin:0;padding:14px;width:374px}
-header {display:flex;align-items:center;gap:12px;font-weight:700;font-size:18px;margin-bottom:12px}
-a {color:inherit;margin-left:auto;font-size:14px}
-main {background:white;border-radius:14px;max-height:485px;overflow:auto}
+* {box-sizing:border-box}
+body {background:white;color:#171717;font:14px/1.45 system-ui;margin:0;width:390px;padding:0 18px 16px}
+header {display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;padding:16px 0}
+a {color:inherit;margin-left:auto;font-size:13px;font-weight:500}
+main {max-height:440px;overflow:auto}
+section {padding:8px 0 16px;border-top:1px solid #ddd}
+small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#555}
+label {display:block;font-weight:600;margin-top:10px}
+input,textarea {width:100%;font:400 14px/1.45 system-ui;color:inherit;background:transparent;
+    border:1px solid #bbb;border-radius:8px;padding:8px;margin-top:4px;resize:vertical}
+footer {background:#f1f3f1;border-radius:10px;padding:10px 12px;font-weight:500}
+footer.error {color:#852300;background:#fff2eb}
 </style>
-<header><img src="icon-32.png" alt=""> SavedTrail <a href="https://savedtrail.com/library" target="_blank" rel="noopener">Open library ↗</a></header>
-<main>Preparing your selection…</main>
+<header><img width="26" src="icon-32.png" alt=""> SavedTrail <a href="https://savedtrail.com/library" target="_blank" rel="noopener">Open library ↗</a></header>
+<main></main>
+<footer role="status">Saving…</footer>
 <script src="model.js"></script>
 <script src="capture.js"></script>
 <script src="review.js"></script>

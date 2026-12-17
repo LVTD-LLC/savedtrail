@@ -1,6 +1,6 @@
 # Changelog
 
-- Add a Chrome toolbar popup to review and save active tabs, text selections and selected X bookmarks to the signed-in library.
+- Save the active tab, highlighted passages and selected X bookmarks instantly with the Chrome toolbar or Alt+Shift+S; autosave edits while preserving existing notes on repeat captures.
 
 - Import and search GitHub project websites, primary languages and SPDX licenses in Library, REST and MCP. Reprocess connected GitHub feeds without duplicating links.
 

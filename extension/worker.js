@@ -30,43 +30,57 @@ async function withLibrary(run) {
     }
 }
 
-// Use the existing same-origin form endpoint. Only inject into the document
-// that passed the sign-in check, even if the user navigates mid-batch.
+// The server preserves an existing bookmark unless an edit is explicit.
 async function submit(tabId, documentId, fields) {
     const [reply] = await chrome.scripting.executeScript({
         target: {tabId, documentIds:[documentId]},
         args: [fields],
         func: async data => {
-            if (location.href !== 'https://savedtrail.com/library') return false;
-            const response = await fetch('/library', {
+            if (location.href !== 'https://savedtrail.com/library') return null;
+            const response = await fetch('/library/capture', {
                 method:'POST', body:new URLSearchParams(data), mode:'same-origin',
-                signal: AbortSignal.timeout(15000)
+                signal: AbortSignal.timeout(15000), redirect:'error'
             });
-            return response.ok && response.redirected && response.url === location.href;
+            return response.ok ? response.json() : null;
         }
     });
-    if (!reply?.result) throw new Error('Could not confirm the save. Check the library before retrying.');
+    if (!reply?.result) throw new Error('Save not confirmed. Check your library or sign in again.');
+    return reply.result;
 }
 
-// Keep confirmed saves running even if the user dismisses the popup.
-async function saveBatch(items) {
-    let saved = 0;
-    try {
-        await withLibrary(async (tabId, documentId) => {
-            for (const fields of items) {
-                await submit(tabId, documentId, fields);
-                saved++;
-            }
-        });
-        return {saved};
-    } catch (error) {
-        return {saved, error: error.message};
-    }
-}
-
-chrome.runtime.onMessage.addListener((items, sender, respond) => {
+// Serialize writes and debounce edits here, not in the popup: clicking away
+// should not drop the last keystroke or let an older save finish last.
+let writes = Promise.resolve();
+const latest = new Map();
+chrome.runtime.onMessage.addListener(({items, editId}, sender, respond) => {
     if (sender.url !== chrome.runtime.getURL('review.html') ||
         !Array.isArray(items) || !items.length || items.length > 20) return;
-    saveBatch(items).then(respond);
+    function enqueue() {
+        writes = writes.then(async () => {
+            const saved = [];
+            try {
+                await withLibrary(async (tabId, documentId) => {
+                    for (const fields of items) saved.push(await submit(tabId, documentId, fields));
+                });
+                respond({saved});
+            } catch (error) {
+                respond({saved, error:error.message});
+            }
+        }).catch(() => {}); // The popup may already be closed.
+    }
+    if (editId) {
+        const previous = latest.get(editId);
+        if (previous) {
+            clearTimeout(previous.timer);
+            previous.respond({superseded:true});
+        }
+        const timer = setTimeout(() => {
+            latest.delete(editId);
+            enqueue();
+        }, 450);
+        latest.set(editId, {timer, respond});
+    } else {
+        enqueue();
+    }
     return true;
 });

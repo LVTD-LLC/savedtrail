@@ -62,3 +62,24 @@ test('toolbar action opens the bundled popup without creating a review tab', () 
     assert.equal(m.action.default_popup, 'review.html');
     assert.ok(fs.existsSync(require.resolve('../../extension/' + m.action.default_popup)));
 });
+
+test('autosave serializes the initial capture and coalesces rapid edits after popup closes', async () => {
+    let listener;
+    const calls = [];
+    const chrome = {runtime:{
+        getURL:name => 'chrome-extension://test/' + name,
+        onMessage:{addListener(fn) { listener = fn; }}
+    }};
+    const scope = vm.createContext({chrome, setTimeout, clearTimeout});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    scope.withLibrary = run => run(1, 'document');
+    scope.submit = async (tab, doc, fields) => { calls.push(fields); return fields; };
+    const sender = {url:chrome.runtime.getURL('review.html')};
+    const save = data => new Promise(resolve => listener(data, sender, resolve));
+    const first = save({items:[{title:'Initial'}]});
+    const early = save({items:[{edit_title:'In'}],editId:'a'});
+    const last = save({items:[{edit_title:'Final'}],editId:'a'});
+    assert.equal((await early).superseded,true);
+    await Promise.all([first,last]);
+    assert.deepEqual(calls,[{title:'Initial'},{edit_title:'Final'}]);
+});

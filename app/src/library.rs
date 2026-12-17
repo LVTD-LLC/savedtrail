@@ -149,12 +149,12 @@ pub struct Bookmark {
     url: String,
 }
 
-pub async fn save(
-    State(state): State<SharedState>,
-    CurrentUser(user): CurrentUser,
-    Form(input): Form<Bookmark>,
-) -> Result<Redirect, AppError> {
-    let url = reqwest::Url::parse(input.url.trim())
+fn validate_bookmark<'a>(
+    url: &str,
+    title: &'a str,
+    context: Option<&'a str>,
+) -> Result<(reqwest::Url, &'a str, &'a str), AppError> {
+    let url = reqwest::Url::parse(url.trim())
         .ok()
         .filter(|u| {
             matches!(u.scheme(), "http" | "https")
@@ -166,11 +166,65 @@ pub async fn save(
         .ok_or_else(|| {
             AppError::Status(StatusCode::BAD_REQUEST, "Enter a valid HTTP or HTTPS link under 1800 bytes.".into())
         })?;
-    let title = input.title.trim();
+    let title = title.trim();
     if title.is_empty() || title.len() > 500 {
         return Err(AppError::Status(StatusCode::BAD_REQUEST, "Enter a title under 500 bytes.".into()));
     }
-    let context = checked_context(input.context.as_deref().unwrap_or_default())?;
+    Ok((url, title, checked_context(context.unwrap_or_default())?))
+}
+
+#[derive(Deserialize)]
+pub struct Capture {
+    url: String,
+    title: String,
+    context: Option<String>,
+    edit_title: Option<String>,
+    edit_context: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Details {
+    title: String,
+    context: String,
+}
+
+/// A second capture must not replace the owner's notes with page text.
+/// Only explicit edits update existing fields, including an intentional clear.
+pub async fn capture(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    Form(input): Form<Capture>,
+) -> Result<axum::Json<Details>, AppError> {
+    let (url, title, context) = validate_bookmark(
+        &input.url,
+        input.edit_title.as_deref().unwrap_or(&input.title),
+        input.edit_context.as_deref().or(input.context.as_deref()),
+    )?;
+    let item = sqlx::query_as!(
+        Details,
+        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
+         ON CONFLICT(user_id,url) DO UPDATE SET
+         title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
+         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END
+         RETURNING title, context",
+        user.id,
+        url.as_str(),
+        title,
+        context,
+        input.edit_title.is_some(),
+        input.edit_context.is_some()
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(axum::Json(item))
+}
+
+pub async fn save(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    Form(input): Form<Bookmark>,
+) -> Result<Redirect, AppError> {
+    let (url, title, context) = validate_bookmark(&input.url, &input.title, input.context.as_deref())?;
     sqlx::query!(
         "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
         ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,

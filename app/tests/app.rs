@@ -2932,3 +2932,28 @@ async fn github_connection_requires_configuration(pool: PgPool) {
     assert!(!page.contains("/integrations/github/connect"));
     assert!(!page.contains("name=\"username\""));
 }
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn chrome_capture_preserves_previous_notes_and_isolates_owners(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "first@example.com").await;
+    let (_, other) = settings_user(&pool, "second@example.com").await;
+    let app = app(pool);
+    for (session, change, title, note) in [
+        (&cookie, "", "Page", "highlight"),
+        (&cookie, "&edit_title=Personal&edit_context=My+notes", "Personal", "My notes"),
+        (&other, "", "Page", "highlight"),
+        (&cookie, "", "Personal", "My notes"),
+        (&cookie, "&edit_context=", "Personal", ""),
+    ] {
+        let data = format!("title=Page&url=https://example.com&context=highlight{change}");
+        let (status, _, body) = send(&app, form("/library/capture", &data, Some(session))).await;
+        assert_eq!(status, StatusCode::OK);
+        let item: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(item["title"], title);
+        assert_eq!(item["context"], note);
+    }
+    let bad = "url=javascript:alert(1)&title=Page";
+    assert_eq!(send(&app, form("/library/capture", bad, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
+    assert_ne!(send(&app, form("/library/capture", bad, None)).await.0, StatusCode::OK);
+}
