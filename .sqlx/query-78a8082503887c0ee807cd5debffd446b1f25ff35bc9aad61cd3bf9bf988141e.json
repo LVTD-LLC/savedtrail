@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT user_id FROM raindrop_connections WHERE user_id=$1",
+  "query": "SELECT user_id FROM source_syncs WHERE user_id=$1 AND source=$2 AND lease=$3 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "raindrop_connections",
+            "table": "source_syncs",
             "name": "user_id"
           }
         }
@@ -17,6 +17,8 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
+        "Text",
         "Uuid"
       ]
     },
@@ -24,5 +26,5 @@
       false
     ]
   },
-  "hash": "c1bdf0493dba5965911b1e753fe7127913f46b6f0679aada1a29c6edf50bef70"
+  "hash": "78a8082503887c0ee807cd5debffd446b1f25ff35bc9aad61cd3bf9bf988141e"
 }

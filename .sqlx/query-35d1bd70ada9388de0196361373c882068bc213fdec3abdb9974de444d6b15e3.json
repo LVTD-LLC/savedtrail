@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE source_syncs SET lease=NULL, failure=$4, due_at=now()+$5::int * interval '1 second'\n            WHERE user_id=$1 AND source=$2 AND lease=$3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35d1bd70ada9388de0196361373c882068bc213fdec3abdb9974de444d6b15e3"
+}

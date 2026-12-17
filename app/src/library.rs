@@ -242,11 +242,9 @@ pub async fn integrations(
     CurrentUser(user): CurrentUser,
     Query(notice): Query<Notice>,
 ) -> Result<Response, AppError> {
-    let connected = state.raindrop.is_some()
-        && sqlx::query_scalar!("SELECT user_id FROM raindrop_connections WHERE user_id=$1", user.id)
-            .fetch_optional(&state.pool)
-            .await?
-            .is_some();
+    let sources = crate::sync::statuses(&state, user.id).await?;
+    let raindrop = sources.iter().find(|row| row.source == "Raindrop");
+    let github = sources.iter().find(|row| row.source == "GitHub");
     let site = state.cfg.site_url.trim_end_matches('/');
     let body = html! {
         section class="workspace integrations" {
@@ -255,34 +253,35 @@ pub async fn integrations(
                 Some("failed") => div class="alert" role="alert" { "We couldn’t verify the Raindrop sign-in. Start again in this browser." },
                 Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. Try connecting again." },
                 Some("exchange") => div class="alert" role="alert" { "We couldn’t get an access token from Raindrop. Try connecting again." },
-                Some("connected") if connected => div class="alert" role="status" { "Raindrop connected. Import your first page below." },
-                Some("disconnected") if !connected => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
+                Some("connected") if raindrop.is_some() => div class="alert" role="status" { "Raindrop connected. Your bookmarks will appear in Library as they sync." },
+                Some("disconnected") if raindrop.is_none() => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
                 _ => {}
             }
             h2 { "Bookmark sources" }
-            p { "Import up to 50 at a time. Already saved links are skipped." }
+            p { "Connect once to import your full history. New links sync daily. Disconnecting keeps your saved links." }
             div class="connection" {
-                div { h3 { (symbol("Raindrop")) "Raindrop" } p { @if connected {"Connected · Import on demand"} @else {"Bring in your saved bookmarks."} } }
-                @if connected {
-                    div class="source-actions" {
-                        form class="form" method="post" action="/integrations/import" {
-                            input type="hidden" name="provider" value="raindrop";
-                            label { "Page" input type="number" min="1" value="1" required name="page"; }
-                            button class="btn btn-primary" { "Import" }
-                        }
-                        form method="post" action="/integrations/raindrop/disconnect" { button class="btn" { "Disconnect" } }
-                    }
+                div {
+                    h3 { (symbol("Raindrop")) "Raindrop" }
+                    p { @if let Some(row)=raindrop { (row.label()) } @else { "All bookmarks from your collections." } }
+                }
+                @if raindrop.is_some() {
+                    form method="post" action="/integrations/raindrop/disconnect" { button class="btn" { "Disconnect" } }
                 } @else if state.raindrop.is_some(){
                     form method="post" action="/integrations/raindrop/connect" {button class="btn btn-primary" { "Connect Raindrop" }}
                 } @else {span { "Not configured" }}
             }
             div class="connection" {
-                div { h3 { (symbol("GitHub")) "GitHub stars" } p { "Public profiles only. No sign-in needed." } }
-                form class="form" method="post" action="/integrations/import" {
-                    input type="hidden" name="provider" value="github";
-                    label { "Username" input required name="credential" maxlength="39" autocomplete="off" placeholder="octocat"; }
-                    label { "Page" input type="number" min="1" value="1" required name="page"; }
-                    button class="btn btn-primary" { "Import" }
+                div {
+                    h3 { (symbol("GitHub")) "GitHub stars" }
+                    p { @if let Some(row)=github { "@" (row.github_login.as_deref().unwrap_or_default()) " · " (row.label()) } @else { "Public profiles only. No sign-in needed." } }
+                }
+                @if github.is_some(){
+                    form method="post" action="/integrations/github/disconnect" { button class="btn" { "Disconnect" } }
+                } @else {
+                    form class="form" method="post" action="/integrations/github/connect" {
+                        label { "Username" input required name="username" maxlength="40" autocomplete="off" placeholder="octocat"; }
+                        button class="btn btn-primary" { "Connect GitHub" }
+                    }
                 }
             }
             @if cfg!(feature="api"){
@@ -313,189 +312,4 @@ pub async fn integrations(
         StatusCode::OK,
         views::layout(&state, views::Page { title: "Integrations", path: "/integrations", user: Some(&user), body }),
     ))
-}
-#[derive(Deserialize)]
-pub struct ImportPage {
-    provider: String,
-    #[serde(default)]
-    credential: String,
-    page: u32,
-}
-
-pub async fn import_page(
-    State(state): State<SharedState>,
-    CurrentUser(user): CurrentUser,
-    Form(mut input): Form<ImportPage>,
-) -> Result<Response, AppError> {
-    if input.provider == "raindrop" {
-        input.credential = crate::raindrop::access(&state, user.id).await?;
-    }
-    let (request, source) = import_request(&input)?;
-    let response = request
-        .send()
-        .await
-        .map_err(|_| AppError::Status(StatusCode::BAD_GATEWAY, "Source unavailable; retry this page.".into()))?;
-    if !response.status().is_success() {
-        let message = match (source, response.status().as_u16()) {
-            ("GitHub", 404) => "GitHub user not found. Enter the username without @.",
-            ("Raindrop", 401 | 403) => "Raindrop access expired. Disconnect and reconnect in Integrations.",
-            (_, 429) | ("GitHub", 403) => "Import limit reached. Try again later.",
-            _ => "The source declined this request. Check your details and retry.",
-        };
-        return Err(AppError::Status(StatusCode::BAD_REQUEST, message.into()));
-    }
-    let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
-    let (added, count) = store_page(&state.pool, user.id, source, &data).await?;
-    let body = html! {
-        section class="page workspace" {
-            h1 { (source) " import" }
-            div class="alert" role="status" {
-                @if count == 0 {
-                    "No bookmarks found on page " (input.page) "."
-                    @if source == "GitHub" { " Only public stars are available from public profiles." }
-                } @else {
-                    "Saved " (added) " of " (count) " links from page " (input.page) "."
-                    @if added < count as u64 { " Duplicates and unsupported links were skipped." }
-                    @if count == 50 { p { "Continue with page " (input.page.saturating_add(1)) " for older bookmarks." } }
-                }
-            }
-            div class="source-actions" {
-                a class="btn btn-primary" href="/library" { "View library" }
-                @if count==50 && input.page<u32::MAX {
-                    form method="post" action="/integrations/import" {
-                        input type="hidden" name="provider" value=(input.provider);
-                        @if source=="GitHub" { input type="hidden" name="credential" value=(input.credential); }
-                        input type="hidden" name="page" value=(input.page+1);
-                        button class="btn" { "Import next page" }
-                    }
-                }
-                a href="/integrations" { "Integrations" }
-            }
-        }
-    };
-    Ok(crate::routes::html(
-        StatusCode::OK,
-        views::layout(
-            &state,
-            views::Page { title: "Import results", path: "/integrations/import", user: Some(&user), body },
-        ),
-    ))
-}
-
-fn import_request(input: &ImportPage) -> Result<(reqwest::RequestBuilder, &'static str), AppError> {
-    let bad = |msg: &str| AppError::Status(StatusCode::BAD_REQUEST, msg.into());
-    let credential = input.credential.trim();
-    if input.page == 0 || credential.is_empty() || credential.len() > 2048 {
-        return Err(bad("Enter a source account and a page number starting at 1."));
-    }
-    let client = reqwest::Client::builder()
-        .user_agent("SavedTrail bookmark importer")
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(8))
-        .build()?;
-    Ok(match input.provider.as_str() {
-        "github" if credential.len() <= 39 && credential.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') => (
-            client.get(format!("https://api.github.com/users/{credential}/starred?per_page=50&page={}", input.page)),
-            "GitHub",
-        ),
-        "raindrop" => (
-            client
-                .get(format!("https://api.raindrop.io/rest/v1/raindrops/0?perpage=50&page={}", input.page - 1))
-                .bearer_auth(credential),
-            "Raindrop",
-        ),
-        _ => return Err(bad("Choose a supported source and enter a valid account.")),
-    })
-}
-
-async fn store_page(
-    pool: &sqlx::PgPool,
-    owner: Uuid,
-    source: &str,
-    data: &serde_json::Value,
-) -> Result<(u64, usize), AppError> {
-    let bad = |msg: &str| AppError::Status(StatusCode::BAD_REQUEST, msg.into());
-    let (rows, title_key, url_key) = if source == "GitHub" {
-        (data.as_array(), "full_name", "html_url")
-    } else {
-        (data["items"].as_array(), "title", "link")
-    };
-    let rows = rows.ok_or_else(|| bad("Unexpected source response; no bookmarks were imported."))?;
-    let mut tx = pool.begin().await?;
-    let mut added = 0;
-    for row in rows {
-        let Some(url) = row[url_key].as_str().and_then(|v| reqwest::Url::parse(v).ok()) else { continue };
-        if !matches!(url.scheme(), "http" | "https")
-            || url.as_str().len() > 1800
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            continue;
-        }
-        let title: String =
-            row[title_key].as_str().filter(|v| !v.is_empty()).unwrap_or(url.as_str()).chars().take(500).collect();
-        added += sqlx::query(
-            "INSERT INTO saved_items(user_id,url,title,source) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
-        )
-        .bind(owner)
-        .bind(url.as_str())
-        .bind(title)
-        .bind(source)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    }
-    tx.commit().await?;
-    Ok((added, rows.len()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[sqlx::test(migrations = "../migrations")]
-    async fn import_requests_and_saved_links(pool: sqlx::PgPool) {
-        let owner = Uuid::now_v7();
-        sqlx::query("INSERT INTO users (id,email,password_hash) VALUES ($1,'imports@example.com','unused')")
-            .bind(owner)
-            .execute(&pool)
-            .await
-            .unwrap();
-        for (provider, credential, endpoint, body, title) in [
-            (
-                "github",
-                "octocat",
-                "https://api.github.com/users/octocat/starred?per_page=50&page=1",
-                json!([{"full_name":"octocat/example","html_url":"https://github.com/octocat/example"}]),
-                "octocat/example",
-            ),
-            (
-                "raindrop",
-                "example-token",
-                "https://api.raindrop.io/rest/v1/raindrops/0?perpage=50&page=0",
-                json!({"result":true,"items":[{"title":"Article","link":"https://example.com/article"}]}),
-                "Article",
-            ),
-        ] {
-            let input = ImportPage { provider: provider.into(), credential: credential.into(), page: 1 };
-            let (request, source) = import_request(&input).unwrap_or_else(|_| panic!("invalid {provider} request"));
-            let request = request.build().unwrap();
-            assert_eq!(request.url().as_str(), endpoint);
-            if provider == "raindrop" {
-                assert_eq!(request.headers()["authorization"], "Bearer example-token");
-            } else {
-                assert!(!request.headers().contains_key("authorization"));
-            }
-            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((1, 1))));
-            assert!(matches!(store_page(&pool, owner, source, &body).await, Ok((0, 1))));
-            let stored: String = sqlx::query_scalar("SELECT title FROM saved_items WHERE user_id=$1 AND source=$2")
-                .bind(owner)
-                .bind(source)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            assert_eq!(stored, title);
-        }
-    }
 }

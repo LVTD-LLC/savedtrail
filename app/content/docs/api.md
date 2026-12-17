@@ -15,7 +15,7 @@ curl -i 'https://savedtrail.com/api/v1/items?q=rust&source=github&limit=10&page=
   -H "Authorization: Bearer $SAVEDTRAIL_API_KEY"
 ```
 
-The response is a JSON array, newest first. Each item includes `title`, `url`, `source` and `saved_at` (when SavedTrail stored it, in UTC). A link already saved is not duplicated.
+The response is a JSON array, newest first. Each item includes `title`, `url`, `source` and `saved_at` (the source save time when available, otherwise the import time, in UTC). A link already saved is not duplicated.
 
 - **q** — All words must match across title, URL and source, ignoring case. Omit for recent links.
 - **source** — `github`, `raindrop` or `manual`. Omit for all sources.

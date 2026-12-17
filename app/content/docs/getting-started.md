@@ -10,7 +10,7 @@ order = 1
 
 [Create an account](/sign-up) or [sign in](/sign-in). Your [library](/library) opens automatically.
 
-Use **Save link** to add a URL and title. For GitHub stars or Raindrop bookmarks, select **Add integration**. Choose a page to import, then continue with the next page for older links. Imports run only when you request them.
+Use **Save link** to add a URL and title. For GitHub stars or Raindrop bookmarks, select **Add integration**. Connect a source to import its full history in the background. SavedTrail checks daily for new links. You can close the page during a sync.
 
 ## Find a bookmark
 

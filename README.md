@@ -682,6 +682,21 @@ Configure `RAINDROP_CLIENT_ID` and `RAINDROP_CLIENT_SECRET` together in the
 deployment environment. Both absent disables new connections. The client
 secret also derives the token encryption key; after rotation users must
 disconnect and reconnect. OAuth state is single use and bound to the browser
-session. SavedTrail refreshes grants on demand, not on a background schedule.
+session. SavedTrail refreshes grants as needed during sync.
 Disconnect removes local credentials but keeps imported links; users can
 revoke the grant in Raindrop’s integrations settings.
+
+### Scheduled bookmark imports
+
+The normal combined server or a dedicated worker polls PostgreSQL for due
+connections. Keep at least one worker enabled. No host cron is required.
+Each source has one durable schedule in `source_syncs`; a worker leases one
+page at a time for two minutes. Page writes and progress are atomic. A
+disconnect cancels in-flight writes without deleting saved links.
+
+The first run walks the complete newest-first feed. Subsequent runs start
+24 hours after success and follow pages until the last completed head or
+the end. Removing that item causes a full scan. This is additive, not a
+mirror of edits or removals. Rate limits defer the current page; check
+Integrations for status. Existing Raindrop grants are scheduled by migration
+0019. Previously typed GitHub usernames were not retained.

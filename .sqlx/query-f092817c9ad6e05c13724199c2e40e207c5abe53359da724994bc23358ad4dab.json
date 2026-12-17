@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f092817c9ad6e05c13724199c2e40e207c5abe53359da724994bc23358ad4dab"
+}

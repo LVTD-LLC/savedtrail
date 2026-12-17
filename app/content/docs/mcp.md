@@ -24,7 +24,7 @@ Call `search_saved_items`. No arguments returns the ten most recent saves. For a
 
 All words must appear somewhere in the title, URL or source, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search everything or choose `github`, `raindrop` or `manual`.
 
-Each match includes the title, original URL, source and UTC time added to SavedTrail. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
+Each match includes the title, original URL, source and UTC save time. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
 
 ## Access and privacy
 
