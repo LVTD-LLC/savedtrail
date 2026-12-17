@@ -66,11 +66,11 @@ async function start() {
         const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
         const items = await capture(tab);
         if (!items.length) {
-            footer.textContent = 'Saves visible posts immediately. Expand long posts before starting. Finish when done.';
+            footer.textContent = 'Only continue if Bookmarks is open, not Likes. Scroll to import and choose Finish before switching tabs.';
             const info = document.createElement('p');
             info.textContent = 'Save X bookmarks as you scroll, including visible text and post links. No X password or API key needed.';
             const button = document.createElement('button');
-            button.textContent = 'Start bookmark import';
+            button.textContent = 'I’m on Bookmarks — start import';
             button.onclick = async () => {
                 button.disabled = true;
                 try {
