@@ -674,9 +674,11 @@ mod youtube_tests {
             use axum::response::IntoResponse;
             assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
             if q["playlistId"]=="YS"{
+                assert_eq!(q["maxResults"],"5");
                 match checks.fetch_add(1,std::sync::atomic::Ordering::SeqCst){
                     0=>return axum::http::StatusCode::NOT_FOUND.into_response(),
                     1=>return Json(json!({"items":[]})).into_response(),
+                    2=>return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
                     _=>{}
                 }
             }
@@ -739,7 +741,7 @@ mod youtube_tests {
             .await
             .unwrap();
         assert!(!String::from_utf8_lossy(&row.sealed).contains("renew"));
-        for notice in ["shorts-refused", "shorts-empty"] {
+        for notice in ["shorts-404", "shorts-empty"] {
             let res = call(
                 "POST",
                 "/integrations/youtube/select",
@@ -751,6 +753,23 @@ mod youtube_tests {
             assert_eq!(res.headers()[header::LOCATION], format!("/integrations?youtube={notice}"));
             assert!(claim(&pool).await.unwrap().is_none());
         }
+        let res = call(
+            "POST",
+            "/integrations/youtube/select",
+            &first,
+            format!("generation={}&playlist=LL&playlist=YS", row.generation),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.headers()[header::LOCATION], "/integrations?youtube=partial-shorts-503");
+        let http = reqwest::Client::new();
+        for expected in [true, true, false] {
+            assert_eq!(step(&state, &http, &mut Directory::default()).await.unwrap(), expected);
+        }
+        let mixed = call("GET", "/integrations?youtube=partial-shorts-503", &first, String::new()).await.unwrap();
+        let body = axum::body::to_bytes(mixed.into_body(), 1024 * 1024).await.unwrap();
+        let text = std::str::from_utf8(&body).unwrap();
+        assert!(text.contains("HTTP 503") && text.contains("Other selected playlists are queued"));
         let res = call(
             "POST",
             "/integrations/youtube/select",
