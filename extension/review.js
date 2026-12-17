@@ -78,8 +78,12 @@ async function start() {
                     : 'No bookmarks loaded last time. Check X and retry.';
                 main.append(summary);
             }
-            info.textContent = importTab ? 'A bookmark import is already open.' :
-                'SavedTrail uses a temporary background tab to save X bookmarks from the top, including text and estimated save dates when available. Allow access to x.com to start.';
+            if (importTab) {
+                info.textContent = await chrome.tabs.sendMessage(importTab.id,{historyStatus:true},{frameId:0})
+                    .catch(() => null) || 'A bookmark import is already open.';
+            } else {
+                info.textContent = 'SavedTrail uses a temporary background tab to save X bookmarks from the top, including text and estimated save dates when available. Allow access to x.com to start.';
+            }
             const button = document.createElement('button');
             button.textContent = importTab ? 'View import' : 'Start background import';
             button.onclick = async () => {

@@ -231,21 +231,32 @@ function historySession(ids, tab = 'bookmarks') {
         if (tag === 'button') controls.push(node);
         return node;
     }};
-    const feed = {ids, tab};
+    const feed = {ids, tab, pages:0, limit:Infinity};
     const scope = vm.createContext({
-        document, Event, URL, innerHeight:1000, location:new URL('https://x.com/i/history?savedtrail_sync=test'),
+        document, Event, URL, postLink, innerHeight:1000, location:new URL('https://x.com/i/history?savedtrail_sync=test'),
         window:{
             scrollY:0,
+            dispatchEvent(event) { events.push(event); },
             addEventListener(type, fn) { listeners[type] = fn; },
             removeEventListener(type) { delete listeners[type]; },
-            scrollBy({top}) { scrolls.push(top); this.scrollY += top; }
+            scrollBy({top}) { scrolls.push(top); this.scrollY = Math.max(0,Math.min(feed.limit,this.scrollY+top)); }
         },
         MutationObserver:class { observe() {} disconnect() {} },
         setTimeout(fn) { tick = fn; }, clearTimeout() { tick = null; },
         selectedHistoryTab:()=>feed.tab,
         postRows:()=>feed.ids.map(id=>({id, getBoundingClientRect:()=>({width:400,height:120,top:50,bottom:170})})),
         readPost:row=>row.id && ({url:'https://x.com/ann/status/'+row.id,text:'Sample'}),
-        chrome:{runtime:{sendMessage({history, historyTick, historyEnd, confirmed, dated}) {
+        chrome:{runtime:{getURL:file=>'chrome-extension://test/'+file,
+            onMessage:{
+                addListener(fn) { feed.report = fn; },
+                removeListener() { delete feed.report; }
+            },
+            sendMessage({history, historyTick, historyEnd, historyPage, confirmed, dated}) {
+            if (historyPage) {
+                feed.pages++;
+                if (!feed.getPage) throw new Error('test unavailable timeline metadata');
+                return Promise.resolve(feed.getPage());
+            }
             if (historyEnd) {
                 feed.end = historyEnd;
                 feed.summary = {confirmed, dated};
@@ -272,7 +283,7 @@ function historySession(ids, tab = 'bookmarks') {
     };
 }
 
-test('backfill waits for saves and partially mounted rows, deduplicates overlaps and stops on a stalled feed', async () => {
+test('backfill waits for saves and partially mounted rows, deduplicates overlaps and waits through a slow feed', async () => {
     const s = historySession([1, 2]);
     s.advance(40);
     assert.deepEqual(s.scrolls, []);
@@ -289,14 +300,59 @@ test('backfill waits for saves and partially mounted rows, deduplicates overlaps
     s.advance();
     assert.deepEqual(s.batches, [['1','2'], ['3']]);
     await s.confirm(1);
-    s.advance(35);
-    const stopped = s.scrolls.length;
+    s.feed.limit = 700;
+    s.advance(40);
+    assert.ok(s.scrolls.some(step => step < 0));
+    assert.equal(s.feed.end, undefined);
     s.feed.ids = [4];
-    s.advance(20);
-    assert.equal(s.scrolls.length, stopped);
-    assert.equal(s.batches.length, 2);
-    assert.equal(s.feed.end, 'complete');
-    assert.deepEqual(s.feed.summary,{confirmed:3,dated:1});
+    s.advance();
+    assert.deepEqual(s.batches[2],['4']);
+});
+
+test('a permanently blank feed pauses for retry and never reports completion', async () => {
+    const s = historySession([]);
+    s.advance(220);
+    assert.equal(s.feed.end,undefined);
+    assert.equal(s.toggle.textContent,'Retry');
+    let status;
+    s.feed.report({historyStatus:true},{url:'chrome-extension://test/review.html'},message=>{status=message});
+    assert.match(status,/unconfirmed/);
+    const attempts = s.feed.pages;
+    s.advance(80);
+    assert.equal(s.feed.pages,attempts);
+    s.toggle.onclick();
+    s.feed.ids = [1];
+    s.advance();
+    assert.deepEqual(s.batches,[['1']]);
+});
+
+test('cursor recovery waits for the last save, deduplicates overlaps and verifies the end', async () => {
+    const s = historySession([52]);
+    s.feed.limit = 0;
+    const posts = ids => ids.map(id=>({url:'https://x.com/ann/status/'+id,text:'Test'}));
+    const pages = [{state:'more',posts:posts([52,53,54])},{state:'failed'},{state:'end',posts:posts([54,55])}];
+    s.feed.getPage = () => pages.shift();
+    await s.confirm(1,1);
+    s.advance(12);
+    await new Promise(resolve=>setImmediate(resolve));
+    s.advance(40);
+    assert.deepEqual(s.batches,[['52'],['53','54']]);
+    assert.equal(s.feed.pages,1);
+    await s.confirm(2,1);
+    s.advance(4);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(s.toggle.textContent,'Retry');
+    assert.equal(s.feed.end,undefined);
+    s.toggle.onclick();
+    s.advance(4);
+    await new Promise(resolve=>setImmediate(resolve));
+    s.advance(40);
+    assert.deepEqual(s.batches[2],['55']);
+    assert.equal(s.feed.end,undefined);
+    await s.confirm(1);
+    s.advance();
+    assert.equal(s.feed.end,'complete');
+    assert.deepEqual(s.feed.summary,{confirmed:4,dated:2});
 });
 
 test('partial save pauses scrolling, retries only unsaved posts and honors Finish while saving', async () => {
@@ -535,4 +591,70 @@ test('History reads server-rendered bookmark dates and later BookmarkTimeline pa
     assert.equal(window.savedTrailBookmarkDates.size,0);
     await window.fetch('https://api.x.com/graphql/id/BookmarkTimeline?variables=example');
     assert.equal(window.savedTrailBookmarkDates.get('333'),ms);
+});
+
+test('a stalled timeline follows only X bookmark cursors, keeping GET settings and rejecting partial responses', async () => {
+    const calls = [];
+    const page = (id, cursor) => {
+        const post = {rest_id:id,core:{user_results:{result:{core:{screen_name:'ann'}}}},
+            legacy:{full_text:'Short'},note_tweet:{note_tweet_results:{result:{text:'Longer'}}}};
+        const entries = [{content:{itemContent:{tweet_results:{result:post}}}}];
+        if (cursor) entries.push({content:{cursor_type:'Bottom',value:cursor}});
+        return {data:{bookmark_timeline_v2:{timeline:{instructions:[{__typename:'TimelineAddEntries',entries}]}}}};
+    };
+    const original = new URL('https://api.x.com/graphql/test/BookmarkTimeline?features=example');
+    original.searchParams.set('variables',JSON.stringify({count:20,cursor:'first'}));
+    const replies = [page('52','older'),{...page('999'),errors:[{}]},page('53','last'),page('54')];
+    const window = {fetch:async (input,opts)=>{
+        const request = new Request(input,opts);
+        calls.push(request);
+        const body = replies.shift();
+        return {url:request.url,ok:true,clone:()=>({json:async()=>body}),json:async()=>body};
+    }};
+    const scope = vm.createContext({window,URL,Request,AbortSignal,location:new URL('https://x.com/i/history'),
+        document:{addEventListener() {}},XMLHttpRequest:class {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/bookmark-dates.js'),'utf8'),scope);
+    await window.fetch(original.href,{credentials:'include'});
+    await new Promise(resolve=>setImmediate(resolve));
+    window.savedTrailRendered(['52']);
+    assert.equal((await window.savedTrailBookmarkPage()).state,'failed');
+    const recovered = await window.savedTrailBookmarkPage();
+    assert.equal(recovered.state,'more');
+    assert.deepEqual(JSON.parse(JSON.stringify(recovered.posts)),[{url:'https://x.com/ann/status/53',text:'Longer'}]);
+    const last = await window.savedTrailBookmarkPage();
+    assert.equal(last.state,'end');
+    assert.equal(last.posts[0].url,'https://x.com/ann/status/54');
+    assert.equal((await window.savedTrailBookmarkPage()).state,'end');
+    assert.equal(calls.length,4);
+    for (const [i,request] of calls.entries()) {
+        const url = new URL(request.url);
+        assert.equal(url.origin+url.pathname,original.origin+original.pathname);
+        assert.equal(url.searchParams.get('features'),'example');
+        assert.equal(request.method,'GET');
+        assert.equal(request.credentials,'include');
+        if (i) assert.equal(request.redirect,'error');
+        assert.deepEqual(JSON.parse(url.searchParams.get('variables')),
+            {count:20,cursor:['first','older','older','last'][i]});
+    }
+});
+
+test('X rate limits pause the run and a late page cannot save after switching feeds', async () => {
+    const s = historySession([]);
+    s.feed.getPage = () => ({state:'limited'});
+    s.advance(12);
+    await new Promise(resolve=>setImmediate(resolve));
+    s.advance(120);
+    assert.equal(s.feed.pages,1);
+    assert.equal(s.feed.end,undefined);
+    assert.equal(s.toggle.textContent,'Retry');
+    let reply;
+    s.feed.getPage = () => new Promise(resolve=>{reply=resolve});
+    s.toggle.onclick();
+    s.advance(12);
+    s.feed.tab = 'likes';
+    s.advance();
+    reply({state:'end',posts:[{url:'https://x.com/ann/status/53',text:'Test'}]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(s.batches,[]);
+    assert.equal(s.feed.end,'cancel');
 });

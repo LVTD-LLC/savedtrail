@@ -76,20 +76,27 @@ async function startImport({tabId, release}) {
     }
 }
 
-async function addBookmarkDates(sender, items) {
+async function inImportTab(sender, func, args = []) {
     const job = await currentImport();
     if (!job || job.id !== sender.tab.id || closing === job.id ||
         job.url !== sender.url || (sender.tab.url && job.url !== sender.tab.url)) {
         throw new Error('Import ended. Start a new import from X Bookmarks.');
     }
-    const ids = items.map(item => item.url.split('/').pop());
     const [frame] = await chrome.scripting.executeScript({
         target:{tabId:job.id,documentIds:[sender.documentId]},world:'MAIN',
-        func: keys => keys.map(id => window.savedTrailBookmarkDates?.get(id)),
-        args:[ids]
+        func,args
     });
+    return frame?.result;
+}
+
+async function addBookmarkDates(sender, items) {
+    const ids = items.map(item => item.url.split('/').pop());
+    const dates = await inImportTab(sender, keys => {
+        window.savedTrailRendered?.(keys);
+        return keys.map(id => window.savedTrailBookmarkDates?.get(id));
+    }, [ids]);
     for (const [i, item] of items.entries()) {
-        const ms = frame?.result?.[i];
+        const ms = dates?.[i];
         if (Number.isSafeInteger(ms) && ms >= Date.UTC(2018, 1, 28) && ms <= Date.now()) {
             item.saved_at = new Date(ms).toISOString();
         }

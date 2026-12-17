@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SavedTrail",
   "description": "Instantly save a page, highlighted text or selected X bookmarks to your private SavedTrail library.",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": ["https://x.com/*"],
   "host_permissions": ["https://savedtrail.com/*"],

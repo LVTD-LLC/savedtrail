@@ -13,17 +13,23 @@ developer account, API key or X password required.
   access when Chrome asks. SavedTrail starts at the top in a separate,
   inactive X tab. Your current tab stays still and can be closed after startup.
   Keep Chrome and the temporary tab open. Chrome may slow or freeze inactive tabs.
-- To check progress, reopen the extension on Bookmarks and click **View import**.
-  Scrolling pauses while you look at the temporary tab. Switch away to continue.
+- To check progress, reopen the extension on Bookmarks. Click **View import**
+  to open the controls. Scrolling pauses while you look at the temporary tab.
+  Switch away to continue.
   Use **Pause** to keep it paused, **Finish** to stop after pending writes,
   or **Retry** after a failed save. Closing the temporary tab cancels the import.
   Changing feeds also stops it. SavedTrail must recognize Bookmarks in History
   before it will import anything.
-- After about 15 seconds of active checks without new posts, the temporary
-  tab closes. Reopen SavedTrail on Bookmarks to see the last run’s confirmed
-  count and how many dates it found. Confirmed links include duplicates already
-  in your library. If X stopped loading early, run it again.
-- SavedTrail saves links and up to 10,000 characters of visible post text
+- When scrolling stalls, SavedTrail checks the bookmark pages X has loaded.
+  If X provides a next-page cursor on a supported GET request, the temporary
+  tab uses it to fetch older bookmarks. Each batch must be confirmed before
+  another page is requested. Once X indicates the end and all writes succeed,
+  the tab closes. Reopen SavedTrail to see the confirmed count (including
+  existing links) and how many dates it found.
+- If X stops responding or the end is unclear after 90 seconds of active
+  checks, the import pauses. Choose **View import** and **Retry**, then switch
+  away. Wait before retrying a rate limit. A new run can safely revisit links.
+- SavedTrail saves links and up to 10,000 characters of post text
   as **Imported content**, separate from your editable context. Missing posts,
   collapsed text, media files, replies and folder structure may be absent.
   To save specific posts instead, highlight text across up to 20 posts and
@@ -41,8 +47,9 @@ developer account, API key or X password required.
 
 The toolbar action grants access to the current tab. Background imports
 also request optional access to x.com. SavedTrail releases access it requested
-when the import ends. Only the temporary page observes X’s existing bookmark
-responses to match post IDs to dates. The worker keeps tab details and the
+when the import ends. Only the temporary page reads X’s bookmark responses
+and follows pagination for that feed. X request headers and cursors stay in
+that page. The worker keeps tab details and the
 last result counts in session memory. No cookies API or third-party analytics.
 
 The extension uses ongoing permission on savedtrail.com to submit to

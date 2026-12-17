@@ -67,6 +67,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         setTimeout(() => respond(true), 500);
         return true;
     }
+    if (message.historyPage === true && historySender(sender)) {
+        inImportTab(sender, () => document.hidden ? window.savedTrailBookmarkPage?.() : null)
+            .then(respond, () => respond({state:'failed'}));
+        return true;
+    }
     const items = popup ? message.items : historyItems(sender, message.history);
     if (!Array.isArray(items) || !items.length || items.length > 20) return;
     function enqueue() {
