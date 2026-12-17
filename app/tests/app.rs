@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(20), "expected migrations 0001..0020");
+    assert_eq!(latest, Some(21), "expected migrations 0001..0021");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1768,20 +1768,38 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(names, ["get_account", "search_saved_items"]);
     let (_, other_cookie) = settings_user(&pool, "another@example.com").await;
     for (session, title) in [(&cookie, "Mine"), (&other_cookie, "Theirs")] {
-        let body = format!("title={title}&url=https://example.com");
+        let body = format!("title={title}&url=https://example.com&context=conference-{title}");
         let (status, _, _) = send(&app, form("/library", &body, Some(session))).await;
         assert_eq!(status, StatusCode::SEE_OTHER);
     }
-    let (_, _, items) = send(&app, bearer("/api/v1/items?q=example", Some(&key))).await;
+    sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note)
+        VALUES ($1,'https://example.com/','Raindrop','12','2024-01-03T00:00:00Z','{Rust}','{Work / Research}','Meetup notes')", user.id)
+        .execute(&pool).await.unwrap();
+    let edit = "url=https://example.com/&context=After+the+talk";
+    let (status, _, _) = send(&app, form("/library/context", edit, Some(&other_cookie))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, _, other) = send(&app, get("/library?q=research", Some(&other_cookie))).await;
+    assert!(!other.contains("Meetup notes"));
+    let (_, _, items) =
+        send(&app, bearer("/api/v1/items?source=raindrop&q=rust+meetup+research+conference+2024-01", Some(&key))).await;
     let items: serde_json::Value = serde_json::from_str(&items).unwrap();
     assert_eq!(items.as_array().unwrap().len(), 1);
     assert_eq!(items[0]["title"], "Mine");
+    assert_eq!(items[0]["context"], "conference-Mine");
+    assert_eq!(items[0]["origins"][0]["collections"][0], "Work / Research");
+    let (_, _, page) = send(&app, get("/library?q=research", Some(&cookie))).await;
+    assert!(page.contains("Meetup notes") && page.contains("#Rust"));
     let found =
         call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":"example"}})))
             .await;
     assert_eq!(found["result"]["structuredContent"]["items"], items);
     let text = found["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("https://example.com") && !text.contains("Theirs"));
+    assert!(text.contains("conference-Mine") && text.contains("Meetup notes"));
+    let (status, _, _) = send(&app, form("/library/context", edit, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, _, page) = send(&app, get("/library?q=talk", Some(&cookie))).await;
+    assert!(page.contains("After the talk") && page.contains("Meetup notes"));
     let bad =
         call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":12}}))).await;
     assert_eq!(bad["result"]["isError"], true);

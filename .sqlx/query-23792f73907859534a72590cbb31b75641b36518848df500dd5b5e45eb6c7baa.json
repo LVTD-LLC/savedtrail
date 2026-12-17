@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,'https://example.com/','Custom','Manual','From Maya')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23792f73907859534a72590cbb31b75641b36518848df500dd5b5e45eb6c7baa"
+}

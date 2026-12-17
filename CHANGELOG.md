@@ -1,5 +1,7 @@
 # Changelog
 
+- Preserve Raindrop tags, nested collection paths and notes alongside GitHub topics and descriptions. Add editable private context and search across sources in Library, REST and MCP.
+
 - GitHub signup now imports public stars automatically. Existing users can connect and disconnect stars independently of sign-in from Integrations.
 - Backfill all Raindrop bookmarks and public GitHub stars on connection, then import new links every 24 hours with durable checkpoints, retries, and per-source status.
 - Made Library the signed-in home, moved imports and agent setup to Integrations, and added multi-word search, source filters, dates and pagination to the UI, API and MCP.

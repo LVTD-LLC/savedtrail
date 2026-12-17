@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET context=$3 WHERE user_id=$1 AND url=$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72973e809287c96a9cfff2f3ab8a569dba32c16b1dca80ff998ade474cacbad9"
+}

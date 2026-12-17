@@ -86,6 +86,48 @@ struct Failure(&'static str, i32);
 const RETRY: Failure = Failure("Source unavailable. Retrying in 15 minutes.", 900);
 const RECONNECT: Failure = Failure("Check access and reconnect Raindrop. Retrying in 6 hours.", 21600);
 
+// Only the current backfill's directory is cached. Never reuse names across owners.
+#[derive(Default)]
+struct Directory {
+    owner: Option<Uuid>,
+    folders: std::collections::HashMap<i64, (String, Option<i64>)>,
+}
+
+fn clean(s: &str) -> String {
+    s.replace('\0', "").trim().to_owned()
+}
+
+impl Directory {
+    fn extend(&mut self, rows: Vec<Value>) {
+        for row in rows {
+            if let (Some(id), Some(name)) = (row["_id"].as_i64(), row["title"].as_str()) {
+                self.folders
+                    .insert(id, (clean(name), row["parent"]["$id"].as_i64().or_else(|| row["parentId"].as_i64())));
+            }
+        }
+    }
+
+    fn path(&self, row: &Value) -> Option<String> {
+        let mut id = row["collection"]["$id"].as_i64().or_else(|| row["collectionId"].as_i64())?;
+        if id == -1 {
+            return Some("Unsorted".into());
+        }
+        let mut names = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while seen.insert(id) && names.len() < 64 {
+            let Some((name, parent)) = self.folders.get(&id) else {
+                names.push(format!("Collection {id}"));
+                break;
+            };
+            names.push(name.clone());
+            let Some(next) = parent else { break };
+            id = *next;
+        }
+        names.reverse();
+        Some(names.join(" / "))
+    }
+}
+
 impl Task {
     fn request(&self, client: &reqwest::Client, token: &str) -> reqwest::RequestBuilder {
         if let Some(login) = &self.github_login {
@@ -107,13 +149,49 @@ impl Task {
         }
     }
 
-    async fn fetch(&self, state: &SharedState, client: &reqwest::Client) -> Result<Vec<Value>, Failure> {
+    async fn fetch(
+        &self,
+        state: &SharedState,
+        client: &reqwest::Client,
+        directory: &mut Directory,
+    ) -> Result<Vec<Value>, Failure> {
         let token = if self.github_login.is_none() {
             crate::raindrop::access(state, self.user_id).await.map_err(|_| RECONNECT)?
         } else {
             String::new()
         };
-        let mut response = self.request(client, &token).send().await.map_err(|_| RETRY)?;
+        let mut rows = self.rows(self.request(client, &token)).await?;
+        if !rows.is_empty()
+            && !rows.iter().any(|row| {
+                if self.github_login.is_some() { row["repo"]["html_url"].is_string() } else { row["link"].is_string() }
+            })
+        {
+            return Err(RETRY);
+        }
+        if self.github_login.is_none() && !rows.is_empty() {
+            if self.page_no == 1 || directory.owner != Some(self.user_id) {
+                let mut fresh = Directory::default();
+                for endpoint in ["collections", "collections/childrens"] {
+                    let request = client.get(format!("https://api.raindrop.io/rest/v1/{endpoint}")).bearer_auth(&token);
+                    fresh.extend(self.rows(request).await?);
+                }
+                fresh.owner = Some(self.user_id);
+                *directory = fresh;
+            }
+            for row in &mut rows {
+                if let Some(path) = directory.path(row) {
+                    row["collection_path"] = Value::String(path);
+                }
+            }
+            if rows.len() < 50 {
+                *directory = Directory::default();
+            }
+        }
+        Ok(rows)
+    }
+
+    async fn rows(&self, request: reqwest::RequestBuilder) -> Result<Vec<Value>, Failure> {
+        let mut response = request.send().await.map_err(|_| RETRY)?;
         match response.status().as_u16() {
             200 => {}
             404 if self.github_login.is_some() => {
@@ -138,13 +216,6 @@ impl Task {
             data = data.get_mut("items").ok_or(RETRY)?.take();
         }
         let Value::Array(rows) = data else { return Err(RETRY) };
-        if !rows.is_empty()
-            && !rows.iter().any(|row| {
-                if self.github_login.is_some() { row["repo"]["html_url"].is_string() } else { row["link"].is_string() }
-            })
-        {
-            return Err(RETRY);
-        }
         Ok(rows)
     }
 
@@ -219,6 +290,34 @@ impl Task {
             let inserted=sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,saved_at) VALUES ($1,$2,$3,$4,COALESCE($5,now())) ON CONFLICT DO NOTHING",
                 self.user_id,link.as_str(),title,self.source,saved).execute(&mut *tx).await?;
             added += inserted.rows_affected() as i64;
+            let external_id = item[id].as_i64().map(|n| n.to_string()).unwrap_or_default();
+            let tags: Vec<_> = item[if github { "topics" } else { "tags" }]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(clean)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let collections: Vec<_> = item["collection_path"].as_str().map(clean).into_iter().collect();
+            let note = clean(item[if github { "description" } else { "note" }].as_str().unwrap_or_default());
+            sqlx::query!(
+                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note)
+                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8)
+                ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET
+                saved_at=COALESCE($5,save_origins.saved_at),tags=excluded.tags,
+                collections=excluded.collections,note=excluded.note",
+                self.user_id,
+                link.as_str(),
+                self.source,
+                external_id,
+                saved,
+                &tags,
+                &collections,
+                note
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         sqlx::query!(
             "UPDATE source_syncs SET lease=NULL,added=added+$4,
@@ -241,9 +340,9 @@ impl Task {
     }
 }
 
-async fn step(state: &SharedState, client: &reqwest::Client) -> Result<bool, sqlx::Error> {
+async fn step(state: &SharedState, client: &reqwest::Client, directory: &mut Directory) -> Result<bool, sqlx::Error> {
     let Some(task) = claim(&state.pool).await? else { return Ok(false) };
-    match task.fetch(state, client).await {
+    match task.fetch(state, client, directory).await {
         Ok(rows) => task.store(&state.pool, &rows).await?,
         Err(reason) => {
             tracing::warn!(source=%task.source,reason=reason.0,"Bookmark sync deferred");
@@ -260,8 +359,9 @@ pub async fn run(state: SharedState) {
         .timeout(Duration::from_secs(20))
         .build()
         .expect("sync HTTP client");
+    let mut directory = Directory::default();
     loop {
-        let pause = match step(&state, &client).await {
+        let pause = match step(&state, &client, &mut directory).await {
             Ok(true) => 2,
             Ok(false) => 10,
             Err(_) => {
@@ -346,6 +446,37 @@ mod tests {
         daily.store(&pool, &new_page).await.unwrap();
         assert_eq!(count(&pool).await, 103);
         assert!(claim(&pool).await.unwrap().is_none(), "stop at the previous head, not the end of the feed");
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn shared_link_keeps_context_and_nested_origins(pool: sqlx::PgPool) {
+        let user = owner(&pool).await;
+        sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,'https://example.com/','Custom','Manual','From Maya')",user).execute(&pool).await.unwrap();
+        sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut directory = Directory::default();
+        directory.extend(vec![json!({"_id":5,"title":"Reading"}), json!({"_id":6,"title":"Rust","parent":{"$id":5}})]);
+        let mut row = json!({"_id":7,"link":"https://example.com","collection":{"$id":6},"tags":["async","rust"],"note":"Book club","created":"2025-03-01T10:00:00Z"});
+        row["collection_path"] = json!(directory.path(&row));
+        for _ in 0..2 {
+            due(&pool).await;
+            next(&pool).await.store(&pool, std::slice::from_ref(&row)).await.unwrap();
+        }
+        let origins = sqlx::query!(
+            "SELECT tags,collections,note,title,context FROM save_origins JOIN saved_items USING(user_id,url)"
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(origins.len(), 1);
+        let o = &origins[0];
+        assert_eq!(o.tags, ["async", "rust"]);
+        assert_eq!(o.collections, ["Reading / Rust"]);
+        assert_eq!(o.note, "Book club");
+        assert_eq!(o.context, "From Maya");
+        assert_eq!(o.title, "Custom");
     }
 
     #[sqlx::test(migrations = "../migrations")]

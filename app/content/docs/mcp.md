@@ -22,9 +22,9 @@ Call `search_saved_items`. No arguments returns the ten most recent saves. For a
 {"q":"rust database","source":"github","limit":10,"page":1}
 ```
 
-All words must appear somewhere in the title, URL or source, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search everything or choose `github`, `raindrop` or `manual`.
+All words must appear somewhere in the title, URL, source, save date, tags, collections, notes or personal context, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search everything or choose `github`, `raindrop` or `manual`.
 
-Each match includes the title, original URL, source and UTC save time. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
+Each match includes the title, original URL, source, UTC save time, editable personal `context` and an `origins` list with each import’s source, timestamp, tags, collection paths and note. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
 
 ## Access and privacy
 
