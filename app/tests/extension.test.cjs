@@ -31,7 +31,7 @@ async function collect(url, posts, highlighted = '') {
         scripting: {executeScript: async () => [{result: {url, title:'Example', posts, highlighted}}]}
     };
     const scope = vm.createContext({chrome, URL, prepare, postLink, importScripts() {}});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/capture.js'), 'utf8'), scope);
     return scope.capture({id:1});
 }
 
@@ -57,26 +57,8 @@ test('normal URLs preserve highlights and ignore post-like cards', async () => {
     assert.equal(item.title, 'Example');
 });
 
-test('review opens locally even when library is offline and draft is consumed only once', async () => {
-    let handler, clicked, opened;
-    const runtime = {
-        getURL: name => 'chrome-extension://test/' + name,
-        onMessage: {addListener(fn) { handler = fn; }}
-    };
-    const chrome = {
-        runtime, action:{onClicked:{addListener(fn) { clicked = fn; }}},
-        tabs:{create({url}) { opened = url; }},
-        scripting:{executeScript: async () => [{result:{url:'https://example.org/', highlighted:'private', posts:[]}}]}
-    };
-    const scope = vm.createContext({chrome, URL, prepare, postLink, importScripts() {}, crypto:require('node:crypto'), setTimeout() {}});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    await clicked({url:'https://example.org/', title:'secret', id:1});
-    assert.match(opened, /^chrome-extension:\/\/test\/review\.html#[0-9a-f-]+$/);
-    const id = opened.split('#')[1];
-    let result;
-    handler(id, {url:'https://example.org/'}, () => assert.fail());
-    handler(id, {url:opened}, r => result = r);
-    assert.equal(result.items[0].context, 'private');
-    handler(id, {url:opened}, r => result = r);
-    assert.equal(result, null);
+test('toolbar action opens the bundled popup without creating a review tab', () => {
+    const m = require('../../extension/manifest.json');
+    assert.equal(m.action.default_popup, 'review.html');
+    assert.ok(fs.existsSync(require.resolve('../../extension/' + m.action.default_popup)));
 });

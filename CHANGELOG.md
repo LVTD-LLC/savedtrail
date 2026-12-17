@@ -1,6 +1,6 @@
 # Changelog
 
-- Add a Chrome extension to review and save active tabs, text selections and selected X bookmarks to the signed-in library.
+- Add a Chrome toolbar popup to review and save active tabs, text selections and selected X bookmarks to the signed-in library.
 
 - Import and search GitHub project websites, primary languages and SPDX licenses in Library, REST and MCP. Reprocess connected GitHub feeds without duplicating links.
 

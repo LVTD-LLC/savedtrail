@@ -1,73 +1,72 @@
-importScripts('model.js');
-
-// Runs once in the active tab. Never scroll, follow links or call X endpoints.
-function readSelection() {
-    const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.host);
-    const isBookmarks = onX && /^\/i\/bookmarks(?:\/|$)/.test(location.pathname);
-    const permalink = onX && location.pathname.includes('/status/');
-    const selection = window.getSelection();
-    const highlighted = selection?.toString().trim().slice(0, 10000) || '';
-    const posts = [];
-    if (isBookmarks || permalink) {
-        for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
-            if (isBookmarks && (!highlighted || !selection.getRangeAt(0).intersectsNode(article))) continue;
-            const anchor = article.querySelector('a[href*="/status/"] time')?.closest('a');
-            if (!anchor) continue;
-            const body = article.querySelector('[data-testid="tweetText"]');
-            posts.push({url: anchor.href, text: body?.innerText.slice(0, 10000) || ''});
+// Reuse an existing library when possible. Never navigate or close a user's tab.
+const libraryURL = 'https://savedtrail.com/library';
+async function withLibrary(run) {
+    const [existing] = await chrome.tabs.query({url:libraryURL, currentWindow:true});
+    const tab = existing || await chrome.tabs.create({url:libraryURL, active:false});
+    try {
+        for (let attempt = 0; attempt < 80; attempt++) {
+            const current = await chrome.tabs.get(tab.id);
+            if (current.url === libraryURL) {
+                const [check] = await chrome.scripting.executeScript({
+                    target:{tabId:tab.id},
+                    func: () => !!document.querySelector('form[action="/library"][method="post" i]'),
+                    injectImmediately:true
+                });
+                if (check.result) return await run(tab.id, check.documentId);
+            }
+            if (current.status === 'complete' && current.url?.startsWith('https://savedtrail.com/sign-in')) {
+                throw new Error('Sign in via Open library, then reopen SavedTrail on the original page.');
+            }
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        throw new Error('Could not load SavedTrail. Open the library above, check your sign-in, then retry.');
+    } finally {
+        if (!existing) {
+            const current = await chrome.tabs.get(tab.id).catch(() => null);
+            if (current && !current.active && (current.url === libraryURL || current.url?.startsWith('https://savedtrail.com/sign-in'))) {
+                await chrome.tabs.remove(tab.id).catch(() => {});
+            }
         }
     }
-    return {url: location.href, title: document.title, highlighted, posts};
 }
 
-async function capture(tab) {
-    // Chrome can omit URL and title from the action event. Get them in
-    // the same document snapshot as the selection instead.
-    const frames = await chrome.scripting.executeScript({
-        target: {tabId: tab.id}, func: readSelection
-    }).catch(() => []);
-    const result = frames[0]?.result;
-    if (!result || !URL.canParse(result.url)) {
-        throw new Error('Chrome cannot read this tab. Try a regular web page, not New Tab, Extensions or the Chrome Web Store. If you are on a website, check SavedTrail’s site access in Chrome.');
-    }
-    const page = prepare(result);
-    const link = new URL(page.url);
-    const bookmarks = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host) &&
-        /^\/i\/bookmarks(?:\/|$)/.test(link.pathname);
-    const permalink = postLink(page.url);
-    const items = new Map();
-    for (const post of (bookmarks || permalink) ? result.posts : []) {
-        const url = postLink(post.url);
-        if (!url) continue;
-        const id = url.split('/').pop();
-        if (permalink && !permalink.endsWith('/' + id)) continue;
-        const author = url.split('/')[3];
-        items.set(id, prepare({url, title: 'X · @' + author + ' — ' + (post.text || id), context: post.text}));
-    }
-    if (items.size > 20) throw new Error('Select up to 20 posts at once.');
-    if (items.size) return [...items.values()];
-    if (bookmarks) throw new Error('Highlight text across the posts you want on X Bookmarks, then click SavedTrail. You can also open a single post.');
-    return [prepare({...page, url: permalink || page.url, context: result.highlighted})];
+// Use the existing same-origin form endpoint. Only inject into the document
+// that passed the sign-in check, even if the user navigates mid-batch.
+async function submit(tabId, documentId, fields) {
+    const [reply] = await chrome.scripting.executeScript({
+        target: {tabId, documentIds:[documentId]},
+        args: [fields],
+        func: async data => {
+            if (location.href !== 'https://savedtrail.com/library') return false;
+            const response = await fetch('/library', {
+                method:'POST', body:new URLSearchParams(data), mode:'same-origin',
+                signal: AbortSignal.timeout(15000)
+            });
+            return response.ok && response.redirected && response.url === location.href;
+        }
+    });
+    if (!reply?.result) throw new Error('Could not confirm the save. Check the library before retrying.');
 }
 
-async function openReview(tab) {
-    let items = [], message = '';
+// Keep confirmed saves running even if the user dismisses the popup.
+async function saveBatch(items) {
+    let saved = 0;
     try {
-        items = await capture(tab);
+        await withLibrary(async (tabId, documentId) => {
+            for (const fields of items) {
+                await submit(tabId, documentId, fields);
+                saved++;
+            }
+        });
+        return {saved};
     } catch (error) {
-        message = error.message || 'Open a web page and try again.';
+        return {saved, error: error.message};
     }
-    const id = crypto.randomUUID();
-    pending.set(id, {items, message});
-    setTimeout(() => pending.delete(id), 30000);
-    await chrome.tabs.create({url: chrome.runtime.getURL('review.html#' + id)});
 }
 
-// One-shot handoff: no page content, titles or URLs in history or storage.
-const pending = new Map();
-chrome.runtime.onMessage.addListener((id, sender, respond) => {
-    if (sender.url !== chrome.runtime.getURL('review.html#' + id)) return;
-    respond(pending.get(id) || null);
-    pending.delete(id);
+chrome.runtime.onMessage.addListener((items, sender, respond) => {
+    if (sender.url !== chrome.runtime.getURL('review.html') ||
+        !Array.isArray(items) || !items.length || items.length > 20) return;
+    saveBatch(items).then(respond);
+    return true;
 });
-chrome.action.onClicked.addListener(openReview);
