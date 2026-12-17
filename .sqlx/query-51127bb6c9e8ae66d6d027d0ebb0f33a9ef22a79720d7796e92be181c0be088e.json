@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE youtube_connections SET selected=$2,transcribe=$3 WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "51127bb6c9e8ae66d6d027d0ebb0f33a9ef22a79720d7796e92be181c0be088e"
+}

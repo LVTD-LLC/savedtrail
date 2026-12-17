@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT title, url, source, saved_at, context,\n          (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))\n             FROM unnest($3::text[]) word),1)-100) FOR 360)\n             FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,\n          (SELECT t.manual FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,'tags',o.tags,\n            'homepage',o.homepage,'language',o.language,'license',o.license,\n            'collections',o.collections,'note',o.note) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i\n        WHERE user_id = $1 AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0\n            AND NOT EXISTS (SELECT FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)\n               AND strpos(lower(t.body),lower(term))>0)\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.homepage,o.language,o.license,\n                  array_to_string(o.tags,' '),array_to_string(o.collections,' '))),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "saved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "saved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "context",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "context"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "transcript_excerpt",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "transcript_manual",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "origins!: _",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "278c50ab1315df446697cf141f5de86e1f8f95e7e201ef666260ef680aca011e"
+}

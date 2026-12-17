@@ -145,6 +145,7 @@ async fn run(
     {
         let email = app::verification::Client::from_env(&state.cfg.site_url)?;
         let raindrop = app::grant::Client::from_env(&state.cfg.site_url, false)?;
+        std::sync::Arc::get_mut(&mut state).expect("unique state").transcript = app::transcript::Client::from_env()?;
         let youtube = app::grant::Client::from_env(&state.cfg.site_url, true)?;
         std::sync::Arc::get_mut(&mut state).expect("unique state").youtube = youtube;
         std::sync::Arc::get_mut(&mut state).expect("unique state").raindrop = raindrop;
@@ -171,6 +172,7 @@ async fn run(
             tokio::spawn(app_auth::sessions::cleanup_expired(state.pool.clone())),
             tokio::spawn(app::verification::cleanup(state.pool.clone())),
             tokio::spawn(app::sync::run(state.clone())),
+            tokio::spawn(app::transcript::run(state.clone())),
         ];
         #[cfg(feature = "api")]
         let tasks = {

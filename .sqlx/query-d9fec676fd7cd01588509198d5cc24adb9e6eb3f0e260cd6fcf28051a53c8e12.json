@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE youtube_transcripts t SET body=$4,lease=NULL WHERE user_id=$1 AND url=$2 AND lease=$3 AND public_video\n          AND EXISTS(SELECT FROM youtube_connections WHERE user_id=$1 AND transcribe)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d9fec676fd7cd01588509198d5cc24adb9e6eb3f0e260cd6fcf28051a53c8e12"
+}

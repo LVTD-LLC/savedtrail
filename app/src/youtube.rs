@@ -105,7 +105,10 @@ async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &st
         .http
         .get(format!("{}/{resource}", client.api))
         .bearer_auth(token)
-        .query(&[("part", "snippet"), ("maxResults", "50")])
+        .query(&[
+            ("part", if resource == "playlistItems" { "snippet,status" } else { "snippet" }),
+            ("maxResults", "50"),
+        ])
         .query(params)
         .send()
         .await
@@ -152,9 +155,10 @@ pub async fn panel(
     status: Option<&crate::sync::Status>,
     notice: Option<&str>,
 ) -> Result<Markup, AppError> {
-    let connection = sqlx::query!("SELECT choices,selected,generation FROM youtube_connections WHERE user_id=$1", user)
-        .fetch_optional(&state.pool)
-        .await?;
+    let connection =
+        sqlx::query!("SELECT choices,selected,generation,transcribe FROM youtube_connections WHERE user_id=$1", user)
+            .fetch_optional(&state.pool)
+            .await?;
     Ok(html! {
         @if matches!(notice,Some("failed"|"exchange"|"denied")){div class="alert" role="alert" {"YouTube connection didn’t finish. Check access and try again."}}
         div class="connection" {
@@ -176,6 +180,9 @@ pub async fn panel(
                     @for (id,title) in serde_json::from_str::<Choices>(&row.choices)? {
                         div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
                     }
+                }
+                @if state.transcript.is_some(){
+                    label {input type="checkbox" name="transcribe" value="yes" checked[row.transcribe]; "Transcribe public videos I have permission to process. Send video URLs to Google Gemini. AI transcripts may contain errors. Uncheck and sync to erase automatic transcripts."}
                 }
                 button class="btn btn-primary" {"Sync selected playlists"}
             }
@@ -202,9 +209,23 @@ pub async fn select(
     if selected.is_empty() {
         return Err(AppError::Status(StatusCode::UNPROCESSABLE_ENTITY, "Select at least one playlist.".into()));
     }
-    sqlx::query!("UPDATE youtube_connections SET selected=$2 WHERE user_id=$1", user.id, &selected)
+    let transcribe = state.transcript.is_some() && form.iter().any(|(k, v)| k == "transcribe" && v == "yes");
+    if !transcribe {
+        sqlx::query!(
+            "UPDATE youtube_transcripts SET body=NULL,attempts=0,lease=NULL WHERE user_id=$1 AND NOT manual",
+            user.id
+        )
         .execute(&mut *tx)
         .await?;
+    }
+    sqlx::query!(
+        "UPDATE youtube_connections SET selected=$2,transcribe=$3 WHERE user_id=$1",
+        user.id,
+        &selected,
+        transcribe
+    )
+    .execute(&mut *tx)
+    .await?;
     sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)
        ON CONFLICT(user_id,source) DO UPDATE SET lease=NULL,page_no=1,pending_head=NULL,due_at=now(),failure=NULL,last_success=NULL",user.id).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -224,7 +245,7 @@ fn video(item: &Value, playlist: &str, title: &str) -> Option<Value> {
     let channel = snippet["videoOwnerChannelTitle"].as_str().unwrap_or_default();
     let description = snippet["description"].as_str().unwrap_or_default();
     Some(json!({"_id":format!("{playlist}:{id}"),"link":format!("https://www.youtube.com/watch?v={id}"),
-        "title":name,"collection_path":title,"created":snippet["publishedAt"],"note":format!("{channel}\n{description}")}))
+        "public_video":item["status"]["privacyStatus"]=="public","title":name,"collection_path":title,"created":snippet["publishedAt"],"note":format!("{channel}\n{description}")}))
 }
 
 // Playlist order is user-editable. Walk all pages, not just the first new item.
