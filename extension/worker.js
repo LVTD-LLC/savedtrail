@@ -1,51 +1,18 @@
-// Reuse an existing library when possible. Never navigate or close a user's tab.
-const libraryURL = 'https://savedtrail.com/library';
-async function withLibrary(run) {
-    const [existing] = await chrome.tabs.query({url:libraryURL, currentWindow:true});
-    const tab = existing || await chrome.tabs.create({url:libraryURL, active:false});
-    try {
-        for (let attempt = 0; attempt < 80; attempt++) {
-            const current = await chrome.tabs.get(tab.id);
-            if (current.url === libraryURL) {
-                const [check] = await chrome.scripting.executeScript({
-                    target:{tabId:tab.id},
-                    func: () => !!document.querySelector('form[action="/library"][method="post" i]'),
-                    injectImmediately:true
-                });
-                if (check.result) return await run(tab.id, check.documentId);
-            }
-            if (current.status === 'complete' && current.url?.startsWith('https://savedtrail.com/sign-in')) {
-                throw new Error('Sign in via Open library, then reopen SavedTrail on the original page.');
-            }
-            await new Promise(resolve => setTimeout(resolve, 150));
-        }
-        throw new Error('Could not load SavedTrail. Open the library above, check your sign-in, then retry.');
-    } finally {
-        if (!existing) {
-            const current = await chrome.tabs.get(tab.id).catch(() => null);
-            if (current && !current.active && (current.url === libraryURL || current.url?.startsWith('https://savedtrail.com/sign-in'))) {
-                await chrome.tabs.remove(tab.id).catch(() => {});
-            }
-        }
-    }
-}
-
-// The server preserves an existing bookmark unless an edit is explicit.
-async function submit(tabId, documentId, fields) {
-    const [reply] = await chrome.scripting.executeScript({
-        target: {tabId, documentIds:[documentId]},
-        args: [fields],
-        func: async data => {
-            if (location.href !== 'https://savedtrail.com/library') return null;
-            const response = await fetch('/library/capture', {
-                method:'POST', body:new URLSearchParams(data), mode:'same-origin',
-                signal: AbortSignal.timeout(15000), redirect:'error'
-            });
-            return response.ok ? response.json() : null;
-        }
+// Chrome attaches the signed-in session for this permitted host. Never read
+// cookies or forward the bookmark to a sign-in or other redirect target.
+async function submit(fields) {
+    const response = await fetch('https://savedtrail.com/library/capture', {
+        method: 'POST',
+        body: new URLSearchParams(fields),
+        credentials: 'include',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000)
     });
-    if (!reply?.result) throw new Error('Save not confirmed. Check your library or sign in again.');
-    return reply.result;
+    if (response.type === 'opaqueredirect' || response.status === 401) {
+        throw new Error('Sign in via Open library, then try again on the original page.');
+    }
+    if (!response.ok) throw new Error('Save not confirmed. Check your library and try again.');
+    return response.json();
 }
 
 // Serialize writes and debounce edits here, not in the popup: clicking away
@@ -59,9 +26,7 @@ chrome.runtime.onMessage.addListener(({items, editId}, sender, respond) => {
         writes = writes.then(async () => {
             const saved = [];
             try {
-                await withLibrary(async (tabId, documentId) => {
-                    for (const fields of items) saved.push(await submit(tabId, documentId, fields));
-                });
+                for (const fields of items) saved.push(await submit(fields));
                 respond({saved});
             } catch (error) {
                 respond({saved, error:error.message});
