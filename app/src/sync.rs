@@ -2,46 +2,11 @@
 //! across a provider request. Reclaim stale leases after worker restarts.
 use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
-use axum::{
-    extract::{Form, State},
-    http::StatusCode,
-    response::Redirect,
-};
-use serde::Deserialize;
+use axum::{extract::State, response::Redirect};
 use serde_json::Value;
 use std::time::Duration;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
-
-#[derive(Deserialize)]
-pub struct GitHub {
-    username: String,
-}
-
-pub async fn connect_github(
-    State(state): State<SharedState>,
-    CurrentUser(user): CurrentUser,
-    Form(form): Form<GitHub>,
-) -> Result<Redirect, AppError> {
-    let login = form.username.trim().trim_start_matches('@');
-    if login.is_empty()
-        || login.len() > 39
-        || login.starts_with('-')
-        || login.ends_with('-')
-        || login.contains("--")
-        || !login.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-    {
-        return Err(AppError::Status(StatusCode::BAD_REQUEST, "Enter a GitHub username, not a URL.".into()));
-    }
-    sqlx::query!(
-        "INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub',$2) ON CONFLICT DO NOTHING",
-        user.id,
-        login
-    )
-    .execute(&state.pool)
-    .await?;
-    Ok(Redirect::to("/integrations"))
-}
 
 pub async fn disconnect_github(
     State(state): State<SharedState>,
@@ -91,6 +56,7 @@ struct Task {
     user_id: Uuid,
     source: String,
     github_login: Option<String>,
+    github_id: Option<String>,
     page_no: i32,
     checkpoint: Option<String>,
     pending_head: Option<String>,
@@ -108,7 +74,7 @@ async fn claim(pool: &sqlx::PgPool) -> Result<Option<Task>, sqlx::Error> {
         UPDATE source_syncs s SET due_at=now()+interval '2 minutes', lease=$1,
           added=CASE WHEN page_no=1 THEN 0 ELSE added END, failure=NULL
         FROM candidate c WHERE (s.user_id,s.source)=(c.user_id,c.source)
-        RETURNING s.user_id,s.source,s.github_login,s.page_no,s.checkpoint,s.pending_head,s.lease AS "lease!"
+        RETURNING s.user_id,s.source,s.github_login,s.github_id,s.page_no,s.checkpoint,s.pending_head,s.lease AS "lease!"
     "#,
         Uuid::now_v7()
     )
@@ -123,9 +89,11 @@ const RECONNECT: Failure = Failure("Check access and reconnect Raindrop. Retryin
 impl Task {
     fn request(&self, client: &reqwest::Client, token: &str) -> reqwest::RequestBuilder {
         if let Some(login) = &self.github_login {
+            // Avoid following a reassigned username after an account rename.
+            let profile = self.github_id.as_ref().map_or_else(|| format!("users/{login}"), |id| format!("user/{id}"));
             client
                 .get(format!(
-                    "https://api.github.com/users/{login}/starred?sort=created&direction=desc&per_page=100&page={}",
+                    "https://api.github.com/{profile}/starred?sort=created&direction=desc&per_page=100&page={}",
                     self.page_no
                 ))
                 .header("Accept", "application/vnd.github.star+json")
@@ -149,7 +117,7 @@ impl Task {
         match response.status().as_u16() {
             200 => {}
             404 if self.github_login.is_some() => {
-                return Err(Failure("GitHub profile not found. Disconnect and check the username.", 21600));
+                return Err(Failure("GitHub profile not found. Disconnect and reconnect GitHub.", 21600));
             }
             401 | 403 if self.github_login.is_none() => return Err(RECONNECT),
             403 | 429 => return Err(Failure("Rate limited. Retrying in one hour.", 3600)),
@@ -342,7 +310,7 @@ mod tests {
         let stale = next(&pool).await;
         assert!(claim(&pool).await.unwrap().is_none());
         due(&pool).await;
-        let first = next(&pool).await;
+        let mut first = next(&pool).await;
         stale.store(&pool, &[star(999)]).await.unwrap();
         assert_eq!(count(&pool).await, 0);
         let req = first.request(&reqwest::Client::new(), "unused").build().unwrap();
@@ -352,6 +320,10 @@ mod tests {
         );
         assert!(!req.headers().contains_key("authorization"));
         assert_eq!(req.headers()["accept"], "application/vnd.github.star+json");
+        first.github_id = Some("583231".into());
+        let verified = first.request(&reqwest::Client::new(), "unused").build().unwrap();
+        assert_eq!(verified.url().path(), "/user/583231/starred");
+        assert!(!verified.headers().contains_key("authorization"));
         let page: Vec<_> = (1..=100).rev().map(star).collect();
         first.store(&pool, &page).await.unwrap();
         let second = next(&pool).await;

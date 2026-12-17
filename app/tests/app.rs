@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(19), "expected migrations 0001..0019");
+    assert_eq!(latest, Some(20), "expected migrations 0001..0020");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -2893,16 +2893,9 @@ async fn library_first_navigation_and_search(pool: PgPool) {
 
 #[cfg(feature = "auth")]
 #[sqlx::test(migrations = "../migrations")]
-async fn github_connection_schedules_a_backfill(pool: PgPool) {
+async fn github_connection_requires_configuration(pool: PgPool) {
     let (_, cookie) = settings_user(&pool, "sync@example.com").await;
-    let app = app(pool);
-    let path = "/integrations/github/connect";
-    assert_eq!(send(&app, form(path, "username=bad%2Fname", Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(send(&app, form(path, "username=octocat", Some(&cookie))).await.0, StatusCode::SEE_OTHER);
-    let (_, _, page) = send(&app, get("/integrations", Some(&cookie))).await;
-    assert!(page.contains("@octocat") && page.contains("Backfill queued"));
-    assert!(!page.contains("name=\"page\""));
-    assert_eq!(send(&app, form("/integrations/github/disconnect", "", Some(&cookie))).await.0, StatusCode::SEE_OTHER);
-    let (_, _, page) = send(&app, get("/integrations", Some(&cookie))).await;
-    assert!(!page.contains("@octocat"));
+    let (_, _, page) = send(&app(pool), get("/integrations", Some(&cookie))).await;
+    assert!(!page.contains("/integrations/github/connect"));
+    assert!(!page.contains("name=\"username\""));
 }

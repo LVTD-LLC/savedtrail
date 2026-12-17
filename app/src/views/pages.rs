@@ -77,6 +77,7 @@ pub fn auth(kind: AuthKind, email: &str, error: Option<&str>, providers: &[(&str
                     @for (id, name) in providers {
                         form class="auth-alt" method="post" action={ "/auth/" (id) } {
                             button class={ "btn btn-block " (id) "-button" } type="submit" { (provider_logo(id)) "Continue with " (name) }
+                            @if *id == "github" { small { "New accounts automatically import public GitHub stars. Disconnect anytime in Integrations." } }
                         }
                     }
                 }

@@ -172,7 +172,7 @@ async fn provider_errors_reject_and_still_revoke_issued_tokens() {
     *mock.token.lock().await = json!({"access_token": TOKEN});
     *mock.user.lock().await = json!({"id": "not-a-number"});
     assert!(client.identify("c", "v", "n").await.is_err());
-    *mock.user.lock().await = json!({"id": 1});
+    *mock.user.lock().await = json!({"id": 1, "login":"octocat"});
     *mock.emails.lock().await = json!({"message": "Not an array"});
     assert!(client.identify("c", "v", "n").await.is_err());
 }

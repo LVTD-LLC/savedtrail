@@ -235,6 +235,7 @@ pub async fn page(
 
 #[derive(Deserialize)]
 pub struct Notice {
+    github: Option<String>,
     raindrop: Option<String>,
 }
 pub async fn integrations(
@@ -244,11 +245,16 @@ pub async fn integrations(
 ) -> Result<Response, AppError> {
     let sources = crate::sync::statuses(&state, user.id).await?;
     let raindrop = sources.iter().find(|row| row.source == "Raindrop");
+    #[cfg(feature = "github")]
+    let github_enabled = state.social_login.get("github").is_some();
+    #[cfg(not(feature = "github"))]
+    let github_enabled = false;
     let github = sources.iter().find(|row| row.source == "GitHub");
     let site = state.cfg.site_url.trim_end_matches('/');
     let body = html! {
         section class="workspace integrations" {
             div class="work-head" { h1 { "Integrations" } a href="/library" { "← Library" } }
+            @if notice.github.as_deref() == Some("failed") { div class="alert" role="alert" { "GitHub connection didn’t finish. Try again in this browser." } }
             @match notice.raindrop.as_deref() {
                 Some("failed") => div class="alert" role="alert" { "We couldn’t verify the Raindrop sign-in. Start again in this browser." },
                 Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. Try connecting again." },
@@ -273,15 +279,15 @@ pub async fn integrations(
             div class="connection" {
                 div {
                     h3 { (symbol("GitHub")) "GitHub stars" }
-                    p { @if let Some(row)=github { "@" (row.github_login.as_deref().unwrap_or_default()) " · " (row.label()) } @else { "Public profiles only. No sign-in needed." } }
+                    p { @if let Some(row)=github { "@" (row.github_login.as_deref().unwrap_or_default()) " · " (row.label()) } @else { "Import your public stars. This won’t change how you sign in." } }
                 }
                 @if github.is_some(){
                     form method="post" action="/integrations/github/disconnect" { button class="btn" { "Disconnect" } }
-                } @else {
-                    form class="form" method="post" action="/integrations/github/connect" {
-                        label { "Username" input required name="username" maxlength="40" autocomplete="off" placeholder="octocat"; }
+                } @else if github_enabled {
+                    form method="post" action="/integrations/github/connect" {
                         button class="btn btn-primary" { "Connect GitHub" }
                     }
+                } @else { p { "Currently unavailable." }
                 }
             }
             @if cfg!(feature="api"){

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT github_id FROM source_syncs WHERE user_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "github_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "github_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "82294ec70df4bc93043cfb605307aa21d99a754636de89bbebb5f08c6f0643c0"
+}

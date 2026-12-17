@@ -74,6 +74,7 @@ pub fn name(id: &str) -> &'static str {
 pub struct Identity {
     /// The provider's stable account identifier, never an email or username.
     pub subject: String,
+    pub github_login: Option<String>,
     /// An email the provider is authoritative for, if any. Only this may create an account.
     pub signup_email: Option<String>,
 }
@@ -161,6 +162,10 @@ pub fn redirect_uri(site_url: &str, id: &str) -> anyhow::Result<String> {
 /// `POST /auth/{id}`, `GET /auth/{id}/callback` and `POST /settings/{id}` for
 /// every supported provider. Unconfigured providers still answer with a notice.
 pub fn routes(mut router: Router<SharedState>) -> Router<SharedState> {
+    #[cfg(feature = "github")]
+    {
+        router = router.route("/integrations/github/connect", post(connect_stars));
+    }
     for &(id, _) in SUPPORTED {
         router = router
             .route(
@@ -227,7 +232,8 @@ fn flow_cookie(provider: &str, token: &str, secure: bool) -> HeaderValue {
 /// Runs outside the shared security headers so callbacks never send their code
 /// as a Referer. Also covers malformed callbacks rejected by extractors.
 pub async fn private_response(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let private = provider_path(request.uri().path()).is_some();
+    let private =
+        request.uri().path() == "/integrations/github/connect" || provider_path(request.uri().path()).is_some();
     let mut response = next.run(request).await;
     if private {
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
@@ -332,6 +338,29 @@ async fn begin(
     let url = client.authorization_url(&state_token, &nonce, &verifier);
     Ok(([(header::SET_COOKIE, flow_cookie(provider, &token, state.cfg.secure_cookies()))], Redirect::to(&url))
         .into_response())
+}
+
+#[cfg(feature = "github")]
+async fn connect_stars(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let token = sessions::token_from_headers(&headers)
+        .ok_or_else(|| AppError::Status(StatusCode::UNAUTHORIZED, "Sign in first.".into()))?;
+    begin(&state, "github", "stars", Some((&user, token))).await
+}
+
+async fn schedule_stars(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    identity: &Identity,
+) -> Result<(), sqlx::Error> {
+    if let Some(login) = &identity.github_login {
+        sqlx::query!("INSERT INTO source_syncs(user_id,source,github_login,github_id) VALUES ($1,'GitHub',$2,$3) ON CONFLICT DO NOTHING", id, login, identity.subject)
+        .execute(&mut **tx).await?;
+    }
+    Ok(())
 }
 
 async fn start(
@@ -467,22 +496,29 @@ async fn finish(
     let Some(flow) = flow else {
         return Ok(login_notice(provider, "failed"));
     };
+    let unsuccessful = |reason| {
+        if flow.purpose == "stars" {
+            Redirect::to("/integrations?github=failed").into_response()
+        } else {
+            login_notice(provider, reason)
+        }
+    };
     if query.error.is_some() {
-        return Ok(login_notice(provider, "cancelled"));
+        return Ok(unsuccessful("cancelled"));
     }
     if flow.purpose != "login"
         && (user.map(|u| u.id) != flow.user_id || sessions::token_from_headers(headers).map(hash) != flow.session_hash)
     {
-        return Ok(login_notice(provider, "failed"));
+        return Ok(unsuccessful("failed"));
     }
     if flow.purpose == "login" && user.is_some() {
         return Ok(Redirect::to("/library").into_response());
     }
     let Some(code) = query.code.filter(|c| !c.is_empty() && c.len() <= 4096) else {
-        return Ok(login_notice(provider, "failed"));
+        return Ok(unsuccessful("failed"));
     };
     let Ok(identity) = client.identify(&code, &flow.verifier, &flow.nonce).await else {
-        return Ok(login_notice(provider, "failed"));
+        return Ok(unsuccessful("failed"));
     };
     if flow.purpose == "login" {
         let Some((account, created)) = account(&state.pool, provider, &identity).await? else {
@@ -510,6 +546,11 @@ async fn finish(
     .await?;
     if valid.is_none() {
         return Ok(login_notice(provider, "failed"));
+    }
+    if flow.purpose == "stars" {
+        schedule_stars(&mut tx, id, &identity).await?;
+        tx.commit().await?;
+        return Ok(Redirect::to("/integrations").into_response());
     }
     if flow.purpose == "link" {
         let added = sqlx::query!(
@@ -635,6 +676,7 @@ async fn account(pool: &PgPool, provider: &str, identity: &Identity) -> anyhow::
         tx.rollback().await?;
         return existing_account(pool, provider, &identity.subject).await;
     }
+    schedule_stars(&mut tx, id, identity).await?;
     tx.commit().await?;
     Ok(users::find(pool, id).await?.map(|user| (user, true)))
 }

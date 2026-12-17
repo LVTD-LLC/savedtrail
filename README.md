@@ -688,6 +688,8 @@ revoke the grant in Raindrop’s integrations settings.
 
 ### Scheduled bookmark imports
 
+GitHub signup schedules public stars once. Existing accounts use Connect GitHub in Integrations, separate from linking a login method in Settings. Sync uses the numeric account ID without retaining tokens. Kamal maps repository secrets `ST_GITHUB_CLIENT_ID` and `ST_GITHUB_CLIENT_SECRET` to the runtime names without the prefix.
+
 The normal combined server or a dedicated worker polls PostgreSQL for due
 connections. Keep at least one worker enabled. No host cron is required.
 Each source has one durable schedule in `source_syncs`; a worker leases one
