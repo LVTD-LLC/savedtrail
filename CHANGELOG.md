@@ -1,5 +1,7 @@
 # Changelog
 
+- Add a confirmed library reset that disconnects automatic imports without deleting the account. Simplify bookmark pages, collapse YouTube playlist settings and copy a ready-to-paste MCP setup prompt.
+
 - Open private bookmark pages from Library previews. Search Raindrop descriptions and collection tags, public GitHub README text and authorized YouTube transcripts alongside personal context.
 - Add an X tab for existing and new post links in the library and support `source=x` in REST and MCP. Re-import to apply earlier bookmark dates when X provides them.
 

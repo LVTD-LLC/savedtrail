@@ -32,7 +32,7 @@ pub fn page(profile: &Profile, view: &View<'_>, user: &User) -> Markup {
                     (toc_group("Sign-in & security", &security))
                     @if cfg!(feature = "stripe") { (toc_group("Billing", &[("billing", "Billing")])) }
                     @if cfg!(feature = "api") { (toc_group("Developers", &[("api-keys", "API keys"), ("connected-apps", "Connected apps")])) }
-                    (toc_group("Danger zone", &[("delete-account", "Delete account")]))
+                    (toc_group("Danger zone", &[("clear-library","Delete all content"),("delete-account", "Delete account")]))
                 }
                 div class="settings-sections" {
                     (group("Account", html! {
@@ -80,6 +80,20 @@ pub fn page(profile: &Profile, view: &View<'_>, user: &User) -> Markup {
                         (group("Developers", html! { (api_keys_panel(view)) (connected_apps_panel(view)) }))
                     }
                     (group("Danger zone", html! {
+                        section class="panel settings-danger" id="clear-library" aria-labelledby="clear-heading" {
+                            (panel_head("clear-heading","Delete all content","Permanently remove every bookmark, note, tag and transcript from SavedTrail. This disconnects GitHub Stars, Raindrop and YouTube imports. Your account, billing and originals on those services stay intact."))
+                            details open[view.flash.clearing] {
+                                summary { "Delete all content…" }
+                                form class="form" method="post" action="/settings" {
+                                    input type="hidden" name="action" value="clear_library";
+                                    @if let Some(provider) = profile.confirm_with() { (confirmation_help(provider)) } @else {
+                                        label { "Current password" input type="password" name="password" autocomplete="current-password" maxlength="256" required; }
+                                    }
+                                    label { "This cannot be undone. Type CLEAR to confirm" input name="confirmation" autocomplete="off" pattern="CLEAR" required; }
+                                    button class="btn btn-danger" type="submit" { "Delete all content" }
+                                }
+                            }
+                        }
                         section class="panel settings-danger" id="delete-account" aria-labelledby="delete-heading" {
                             (panel_head("delete-heading", "Delete account", "Permanently delete your account and local account data. This cannot be undone."))
                             @if cfg!(feature = "stripe") {

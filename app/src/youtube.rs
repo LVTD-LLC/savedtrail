@@ -282,21 +282,24 @@ pub async fn panel(
             } @else {span {"Not configured"}}
         }
         @if let Some(row)=connection{
-            form method="post" action="/integrations/youtube/refresh" {button class="btn" {"Refresh playlists"}}
-            @if notice==Some("refreshed"){p role="status" {"Playlist choices refreshed. Your sync settings haven’t changed."}}
-            form class="playlists" method="post" action="/integrations/youtube/select"{
-                input type="hidden" name="generation" value=(row.generation);
-                fieldset {
-                    legend {"Choose playlists to sync daily"}
-                    div {label {input type="checkbox" name="playlist" value=(SHORTS) checked[row.selected.iter().any(|id|id==SHORTS)]; " Saved Shorts (experimental)"}}
-                    @for (id,title) in serde_json::from_str::<Choices>(&row.choices)?.into_iter().filter(|(id,_)|id!=SHORTS) {
-                        div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
+            details class="playlist-options" open[notice==Some("refreshed")] {
+                summary {"Playlists to sync · " (row.selected.len()) " selected"}
+                form method="post" action="/integrations/youtube/refresh" {button class="btn" {"Refresh playlists"}}
+                @if notice==Some("refreshed"){p role="status" {"Playlist choices refreshed. Your sync settings haven’t changed."}}
+                form class="playlists" method="post" action="/integrations/youtube/select"{
+                    input type="hidden" name="generation" value=(row.generation);
+                    fieldset {
+                        legend {"Choose playlists to sync daily"}
+                        div {label {input type="checkbox" name="playlist" value=(SHORTS) checked[row.selected.iter().any(|id|id==SHORTS)]; " Saved Shorts (experimental)"}}
+                        @for (id,title) in serde_json::from_str::<Choices>(&row.choices)?.into_iter().filter(|(id,_)|id!=SHORTS) {
+                            div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
+                        }
                     }
+                    @if state.transcript.is_some(){
+                        label {input type="checkbox" name="transcribe" value="yes" checked[row.transcribe]; "Transcribe public videos I have permission to process. Send video URLs to Google Gemini. AI transcripts may contain errors. Uncheck and sync to erase automatic transcripts."}
+                    }
+                    button class="btn btn-primary" {"Sync selected playlists"}
                 }
-                @if state.transcript.is_some(){
-                    label {input type="checkbox" name="transcribe" value="yes" checked[row.transcribe]; "Transcribe public videos I have permission to process. Send video URLs to Google Gemini. AI transcripts may contain errors. Uncheck and sync to erase automatic transcripts."}
-                }
-                button class="btn btn-primary" {"Sync selected playlists"}
             }
         }
     })

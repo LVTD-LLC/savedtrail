@@ -349,27 +349,42 @@ pub async fn detail(
         .items
         .pop()
         .ok_or_else(|| AppError::Status(StatusCode::NOT_FOUND, "Bookmark not found.".into()))?;
+    let url = reqwest::Url::parse(&item.url).ok();
+    let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or(&item.url);
+    // Extension titles include a preview of the same post we display in full.
+    let post_author = item.title.split_once(" — ").map(|(author, _)| author).filter(|author| {
+        item.source == "X" && !item.content.is_empty() && (author.starts_with("X · @") || *author == "X")
+    });
     let body = html! {
         article class="workspace bookmark-reader" {
-            a href="/library" {"← Library"}
-            h1 {(item.title)}
-            p {(item.source) " · " (views::short_date(item.saved_at))}
-            a class="btn btn-primary" href=(item.url) target="_blank" rel="noopener noreferrer" {"Open original ↗"}
-            p class="entry-address" {(item.url)}
-            @if !item.context.is_empty(){h2 {"Context"} p class="origin-note" {(item.context)}}
-            @if !item.content.is_empty() {
-                h2 { "Content" @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {" · Transcript"} @else {" · AI transcript"} } }
-                div class="origin-note" { (item.content) }
+            div class="reader-tools" {
+                a href="/library" {"← Library"}
+                a class="btn" href=(item.url) target="_blank" rel="noopener noreferrer" {"Open original ↗"}
             }
-            @for origin in item.origins.iter() {
-                h3 { (origin.source) }
-                p { (origin.saved_at) }
-                @for path in &origin.collections {p {(path)}}
-                @for tag in &origin.tags {span class="bookmark-tag" {"#" (tag)}}
-                @if let Some(language)=&origin.language { " " (language) }
-                @if let Some(license)=&origin.license { " · " (license) }
-                @if let Some(site) = &origin.homepage { p { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } } }
-                @if !origin.note.is_empty() && origin.note!=item.context { p class="origin-note" { (origin.note) } }
+            header class="reader-head" {
+                div class="reader-meta" {
+                    (symbol(&item.source)) (item.source) " · " (views::short_date(item.saved_at))
+                    @if host != item.source { " · " (host) }
+                }
+                h1 { (post_author.unwrap_or(&item.title)) }
+                @if post_author.is_some() {
+                    p class="reader-post origin-note" {(item.content)}
+                }
+                @for origin in item.origins.iter() {
+                    div class="reader-origin" {
+                        @if origin.source!=item.source {strong {(origin.source)}}
+                        @for path in &origin.collections {span {"Collection · " (path)}}
+                        @if let Some(language)=&origin.language { span {(language)} }
+                        @if let Some(license)=&origin.license { span {(license)} }
+                        @if let Some(site) = &origin.homepage { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } }
+                    }
+                    @for tag in &origin.tags {span class="bookmark-tag" {"#" (tag)}}
+                    @if !origin.note.is_empty() && origin.note!=item.context { p class="origin-note" { (origin.note) } }
+                }
+            }
+            @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
+                h2 { @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"} } @else {"Content"} }
+                div class="origin-note" { (item.content) }
             }
             @if item.transcript_manual.is_some(){
                 @if let Some(excerpt)=&item.transcript_excerpt{
@@ -581,8 +596,14 @@ pub async fn integrations(
                     p { "Ask your agent to find a link by topic, domain or source." }
                     @if cfg!(feature="mcp"){
                         div class="connection" {
-                            div { h3 { "MCP" } p { "Add this server to your agent and sign in with SavedTrail." } }
-                            div class="endpoint" {code { (site) "/mcp" } button class="btn" type="button" data-copy="mcp" { "Copy URL" } }
+                            div { h3 { "MCP" } p { "Paste the setup prompt into your agent, then approve sign-in with SavedTrail." } }
+                            div class="endpoint" {code { (site) "/mcp" } button class="btn" type="button" data-copy="mcp" aria-live="polite" { "Copy prompt" }
+                                textarea id="setup-prompt" aria-label="Agent setup prompt" readonly hidden {
+                                    "Connect SavedTrail to this agent as a remote MCP server named savedtrail using Streamable HTTP at " (site) "/mcp\n"
+                                    "Preserve other servers. Start OAuth and give me the sign-in link to approve in my browser. "
+                                    "Never ask me to paste a password or token. Verify that search_saved_items is available and report the result. "
+                                    "If you cannot configure it directly, give me the steps for this client."
+                                } }
                         }
                     }
                     div class="connection" {
