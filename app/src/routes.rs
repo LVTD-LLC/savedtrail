@@ -82,7 +82,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
         .route("/dashboard", get(|_: CurrentUser| async { Redirect::to("/library") }))
         .route("/integrations", get(crate::library::integrations))
-        .route("/integrations/import", post(crate::library::import_page))
+        .route("/integrations/github/connect", post(crate::sync::connect_github))
+        .route("/integrations/github/disconnect", post(crate::sync::disconnect_github))
         .route("/integrations/raindrop/connect", post(crate::raindrop::connect))
         .route("/integrations/raindrop/callback", get(crate::raindrop::callback))
         .route("/integrations/raindrop/disconnect", post(crate::raindrop::disconnect))
@@ -517,7 +518,7 @@ async fn auth_origin(
     if request.method() == axum::http::Method::POST
         && (provider
             || consent
-            || request.uri().path().starts_with("/integrations/raindrop/")
+            || request.uri().path().starts_with("/integrations/")
             || matches!(
                 request.uri().path(),
                 "/sign-up"

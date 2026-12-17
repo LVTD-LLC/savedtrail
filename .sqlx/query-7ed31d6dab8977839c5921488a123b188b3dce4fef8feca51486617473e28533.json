@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH candidate AS (\n            SELECT user_id,source FROM source_syncs WHERE due_at <= now()\n            ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED\n        )\n        UPDATE source_syncs s SET due_at=now()+interval '2 minutes', lease=$1,\n          added=CASE WHEN page_no=1 THEN 0 ELSE added END, failure=NULL\n        FROM candidate c WHERE (s.user_id,s.source)=(c.user_id,c.source)\n        RETURNING s.user_id,s.source,s.github_login,s.page_no,s.checkpoint,s.pending_head,s.lease AS \"lease!\"\n    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "github_login",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "github_login"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "page_no",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "page_no"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "checkpoint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "checkpoint"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pending_head",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "pending_head"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "lease!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "lease"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7ed31d6dab8977839c5921488a123b188b3dce4fef8feca51486617473e28533"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT last_success, due_at, added FROM source_syncs",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_success",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "last_success"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "added",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "added"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "967cb216de450cb06db54a7d5a68ff1ffa84a867205e4318d1f5334ecd48a332"
+}

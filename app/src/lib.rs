@@ -58,6 +58,8 @@ pub mod settings;
 pub mod social_login;
 mod structured_data;
 #[cfg(feature = "auth")]
+pub mod sync;
+#[cfg(feature = "auth")]
 pub mod two_factor;
 #[cfg(feature = "qdrant")]
 pub mod vectors;

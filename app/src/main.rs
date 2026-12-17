@@ -168,6 +168,7 @@ async fn run(
         let tasks = vec![
             tokio::spawn(app_auth::sessions::cleanup_expired(state.pool.clone())),
             tokio::spawn(app::verification::cleanup(state.pool.clone())),
+            tokio::spawn(app::sync::run(state.clone())),
         ];
         #[cfg(feature = "api")]
         let tasks = {

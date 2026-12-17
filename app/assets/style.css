@@ -357,7 +357,7 @@ img.account-avatar { object-fit: cover; }
 .lookup button { padding: 0 20px; border-left: 1px solid var(--border); height: 32px; }
 .lookup a { font-size: 22px; }
 .tools-row { margin-top: 20px; border-bottom: 2px solid var(--fg); position: relative; }
-.tools-row nav, .source-actions, .endpoint { display: flex; align-items: center; gap: 12px; }
+.tools-row nav, .endpoint { display: flex; align-items: center; gap: 12px; }
 .tools-row nav { gap: 26px; }
 .tools-row nav a { padding: 15px 0; color: var(--fg-muted); font-weight: 500; font-size: 14px; }
 .tools-row nav a[aria-current] { color: var(--fg); font-weight: 750; box-shadow: inset 0 -3px; }
@@ -390,10 +390,7 @@ p + .connection { border-top: 2px solid var(--fg); margin-top: 20px; }
 .connection .form { flex-direction: row; align-items: end; gap: 10px; margin:0; }
 .connection .form .btn { align-self: end; }
 .connection input { max-width: 164px; height:42px; }
-.connection input[type=number] { width:70px; }
 .connection label { font-size: 12px; min-width:0; }
-.source-actions { margin-top: 18px; flex-wrap: wrap; }
-.connection .source-actions { margin: 0; align-items:end; }
 #agents { scroll-margin-top: 92px; }
 .endpoint code { font-size: 13px; user-select: all; overflow-wrap: anywhere; }
 .example { border-left: 3px solid var(--fg); padding-left: 18px; margin-top: 32px; }
@@ -420,7 +417,6 @@ p + .connection { border-top: 2px solid var(--fg); margin-top: 20px; }
   .connection { flex-direction: column; align-items: flex-start; }
   .connection .form { width: 100%; }
   .connection input { font-size: 16px; }
-  .connection .source-actions .form { width: auto; }
   .endpoint { justify-content: space-between; width: 100%; flex-wrap: wrap; }
   .endpoint code { font-size: 12px; }
   .integrations .work-head a { display: none; }

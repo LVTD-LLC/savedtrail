@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source, github_login, last_success, failure, page_no, added,\n        lease IS NOT NULL AS \"busy!\" FROM source_syncs WHERE user_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "github_login",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "github_login"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_success",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "last_success"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "page_no",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "page_no"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "added",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_syncs",
+            "name": "added"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "busy!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "45173ea0cc32491c12eba50048c223907546a0602e61c83f639b57952a80e740"
+}

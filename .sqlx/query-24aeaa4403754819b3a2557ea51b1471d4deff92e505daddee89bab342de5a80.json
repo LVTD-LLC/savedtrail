@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE source_syncs SET due_at=now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "24aeaa4403754819b3a2557ea51b1471d4deff92e505daddee89bab342de5a80"
+}

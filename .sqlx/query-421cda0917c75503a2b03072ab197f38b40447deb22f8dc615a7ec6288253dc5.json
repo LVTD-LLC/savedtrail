@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub','octocat')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "421cda0917c75503a2b03072ab197f38b40447deb22f8dc615a7ec6288253dc5"
+}
