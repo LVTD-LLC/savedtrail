@@ -105,32 +105,38 @@ fn with_shorts(mut choices: Choices) -> Choices {
 }
 type Choices = BTreeMap<String, String>;
 
-async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &str)]) -> Result<Value, AppError> {
+enum ReadError {
+    Http(StatusCode),
+    Transport,
+    Invalid,
+}
+
+async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &str)]) -> Result<Value, ReadError> {
     let mut response = client
         .http
         .get(format!("{}/{resource}", client.api))
         .bearer_auth(token)
         .query(&[
             ("part", if resource == "playlistItems" { "snippet,status" } else { "snippet" }),
-            ("maxResults", "50"),
+            ("maxResults", if params.contains(&("playlistId", SHORTS)) { "5" } else { "50" }),
         ])
         .query(params)
         .send()
         .await
-        .map_err(|_| retry())?;
+        .map_err(|_| ReadError::Transport)?;
     if !response.status().is_success() {
-        return Err(AppError::Status(response.status(), "YouTube request failed.".into()));
+        return Err(ReadError::Http(response.status()));
     }
     let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| retry())? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| ReadError::Transport)? {
         if data.len() + chunk.len() > 4 * 1024 * 1024 {
-            return Err(retry());
+            return Err(ReadError::Invalid);
         }
         data.extend(chunk);
     }
-    let body: Value = serde_json::from_slice(&data).map_err(|_| retry())?;
+    let body: Value = serde_json::from_slice(&data).map_err(|_| ReadError::Invalid)?;
     if !body["items"].is_array() {
-        return Err(retry());
+        return Err(ReadError::Invalid);
     }
     Ok(body)
 }
@@ -142,7 +148,7 @@ async fn playlists(client: &Client, token: &str) -> Result<Choices, AppError> {
         if !cursor.is_empty() {
             params.push(("pageToken", &cursor))
         }
-        let body = list(client, token, "playlists", &params).await?;
+        let body = list(client, token, "playlists", &params).await.map_err(|_| retry())?;
         for item in body["items"].as_array().ok_or_else(retry)? {
             if let (Some(id), Some(title)) = (item["id"].as_str(), item["snippet"]["title"].as_str()) {
                 options.insert(id.to_owned(), title.replace('\0', ""));
@@ -152,6 +158,26 @@ async fn playlists(client: &Client, token: &str) -> Result<Choices, AppError> {
         cursor = next.to_owned();
     }
     Err(retry())
+}
+
+fn shorts_notice(notice: &str) -> Option<(bool, String)> {
+    let partial = notice.starts_with("partial-");
+    let reason = notice.strip_prefix("partial-").unwrap_or(notice).strip_prefix("shorts-")?;
+    let message = match reason {
+        "empty" => "YouTube returned no readable Saved Shorts.".to_owned(),
+        "network" => "The connection to YouTube failed while checking Saved Shorts.".to_owned(),
+        "invalid" => "YouTube returned an unexpected response for Saved Shorts.".to_owned(),
+        "retry" => "Saved Shorts didn’t return a usable response. Try again later.".to_owned(),
+        "refused" => "YouTube declined the Saved Shorts request.".to_owned(),
+        code => {
+            let status = StatusCode::from_bytes(code.as_bytes()).ok()?;
+            if status.is_success() || status.is_informational() {
+                return None;
+            }
+            format!("YouTube couldn’t return Saved Shorts (HTTP {}).", status.as_u16())
+        }
+    };
+    Some((partial, message))
 }
 
 pub async fn panel(
@@ -165,11 +191,13 @@ pub async fn panel(
             .fetch_optional(&state.pool)
             .await?;
     Ok(html! {
-        @match notice {
-            Some("shorts-refused") => div class="alert" role="alert" {"YouTube declined the Saved Shorts request. Your sync settings haven’t changed. Try a regular private playlist instead."},
-            Some("shorts-empty") => div class="alert" role="alert" {"YouTube returned no readable Saved Shorts. If you see Shorts on YouTube, save them to a regular playlist instead. Your sync settings haven’t changed."},
-            Some("shorts-retry") => div class="alert" role="alert" {"Couldn’t check Saved Shorts. Please try again later. Your sync settings haven’t changed."},
-            _=>{}
+        @if let Some((partial,reason))=notice.and_then(shorts_notice){
+            div class="alert" role="alert" {
+                (reason) " "
+                @if partial {"Other selected playlists are queued for sync."}
+                @else {"Your sync settings haven’t changed."}
+                " If Saved Shorts stays unavailable, save Shorts to a regular private playlist instead."
+            }
         }
         @if matches!(notice,Some("failed"|"exchange"|"denied")){div class="alert" role="alert" {"YouTube connection didn’t finish. Check access and try again."}}
         div class="connection" {
@@ -207,12 +235,12 @@ pub async fn select(
     CurrentUser(user): CurrentUser,
     axum::Form(form): axum::Form<Vec<(String, String)>>,
 ) -> Result<Redirect, AppError> {
-    if form.iter().any(|(key, value)| key == "playlist" && value == SHORTS) {
+    let warning = if form.iter().any(|(key, value)| key == "playlist" && value == SHORTS) {
         let generation = form.iter().find(|(k, _)| k == "generation").ok_or_else(retry)?;
-        if let Some(notice) = check_shorts(&state, user.id, &generation.1).await? {
-            return Ok(Redirect::to(&format!("/integrations?youtube={notice}")));
-        }
-    }
+        check_shorts(&state, user.id, &generation.1).await?
+    } else {
+        None
+    };
     let mut tx = state.pool.begin().await?;
     let row = sqlx::query!("SELECT choices,generation FROM youtube_connections WHERE user_id=$1 FOR UPDATE", user.id)
         .fetch_optional(&mut *tx)
@@ -222,9 +250,15 @@ pub async fn select(
     if !form.contains(&("generation".to_string(), row.generation.to_string())) {
         return Err(retry());
     }
-    let selected: Vec<_> =
-        choices.into_keys().filter(|id| form.contains(&("playlist".to_string(), id.clone()))).collect();
+    let selected: Vec<_> = choices
+        .into_keys()
+        .filter(|id| warning.is_none() || id != SHORTS)
+        .filter(|id| form.contains(&("playlist".to_string(), id.clone())))
+        .collect();
     if selected.is_empty() {
+        if let Some(reason) = warning {
+            return Ok(Redirect::to(&format!("/integrations?youtube={reason}")));
+        }
         return Err(AppError::Status(StatusCode::UNPROCESSABLE_ENTITY, "Select at least one playlist.".into()));
     }
     let transcribe = state.transcript.is_some() && form.iter().any(|(k, v)| k == "transcribe" && v == "yes");
@@ -247,6 +281,9 @@ pub async fn select(
     sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)
        ON CONFLICT(user_id,source) DO UPDATE SET lease=NULL,page_no=1,pending_head=NULL,due_at=now(),failure=NULL,last_success=NULL",user.id).execute(&mut *tx).await?;
     tx.commit().await?;
+    if let Some(reason) = warning {
+        return Ok(Redirect::to(&format!("/integrations?youtube=partial-{reason}")));
+    }
     Ok(Redirect::to("/integrations"))
 }
 
@@ -295,23 +332,29 @@ async fn access(state: &SharedState, user: Uuid) -> Result<(&Client, Connection,
 
 // YouTube omits the built-in Saved Shorts list from mine=true. Check for
 // readable items before changing the schedule, without holding database locks.
-async fn check_shorts(state: &SharedState, user: Uuid, generation: &str) -> Result<Option<&'static str>, AppError> {
+async fn check_shorts(state: &SharedState, user: Uuid, generation: &str) -> Result<Option<String>, AppError> {
     let (client, row, token) = access(state, user).await?;
     if row.generation.to_string() != generation {
         return Err(retry());
     }
+    // Never implicitly deselect a previously imported list on a transient error:
+    // a completed sync prunes data for deselected playlists.
+    if row.selected.iter().any(|id| id == SHORTS) {
+        return Ok(None);
+    }
     let body = match list(client, &token, "playlistItems", &[("playlistId", SHORTS)]).await {
         Ok(body) => body,
-        Err(AppError::Status(StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::BAD_REQUEST, _)) => {
-            return Ok(Some("shorts-refused"));
+        Err(ReadError::Http(status)) => {
+            return Ok(Some(format!("shorts-{}", status.as_u16())));
         }
-        Err(_) => return Ok(Some("shorts-retry")),
+        Err(ReadError::Transport) => return Ok(Some("shorts-network".into())),
+        Err(ReadError::Invalid) => return Ok(Some("shorts-invalid".into())),
     };
     if body["items"]
         .as_array()
         .is_none_or(|items| !items.iter().any(|item| video(item, SHORTS, "Saved Shorts").is_some()))
     {
-        return Ok(Some("shorts-empty"));
+        return Ok(Some("shorts-empty".into()));
     }
     Ok(None)
 }
@@ -348,7 +391,7 @@ pub(crate) async fn page(
     if !token.is_empty() {
         params.push(("pageToken", &token))
     }
-    let body = list(client, &access_token, "playlistItems", &params).await?;
+    let body = list(client, &access_token, "playlistItems", &params).await.map_err(|_| retry())?;
     let rows = body["items"].as_array().ok_or_else(retry)?.iter().filter_map(|v| video(v, id, title)).collect();
     let next = if let Some(page) = body["nextPageToken"].as_str() {
         Some(serde_json::to_string(&(index, page))?)
