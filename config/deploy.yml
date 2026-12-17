@@ -43,6 +43,8 @@ env:
     - DATABASE_URL
     - EMAIL_VERIFICATION_KEY
     - MAILGUN_SENDING_KEY
+    - RAINDROP_CLIENT_ID
+    - RAINDROP_CLIENT_SECRET
 
 # Uploads without a bucket (STORAGE_LOCAL_DIR=/app/storage in the image).
 volumes:

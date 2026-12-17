@@ -82,6 +82,9 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
         .route("/dashboard", get(dashboard))
         .route("/library/import", post(crate::library::import_page))
+        .route("/integrations/raindrop/connect", post(crate::raindrop::connect))
+        .route("/integrations/raindrop/callback", get(crate::raindrop::callback))
+        .route("/integrations/raindrop/disconnect", post(crate::raindrop::disconnect))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))
         .route("/settings", get(crate::settings::page).post(crate::settings::submit))
@@ -155,11 +158,15 @@ pub fn router(state: SharedState) -> Router {
     #[cfg(feature = "auth")]
     let router = router.layer(middleware::from_fn_with_state(state.clone(), auth_origin));
     let router = router.layer(middleware::from_fn(security_headers));
+    #[cfg(feature = "auth")]
+    let router = router.layer(middleware::from_fn(crate::raindrop::private_response));
     // Outside the security headers so provider callbacks never leak their code as a Referer.
     #[cfg(feature = "social-login")]
     let router = router.layer(middleware::from_fn(crate::social_login::private_response));
     router
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::extract::Request| {
+            tracing::debug_span!("request", method = %req.method(), path = %req.uri().path())
+        }))
         .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(20)))
         .with_state(state)
 }
@@ -509,6 +516,7 @@ async fn auth_origin(
     if request.method() == axum::http::Method::POST
         && (provider
             || consent
+            || request.uri().path().starts_with("/integrations/raindrop/")
             || matches!(
                 request.uri().path(),
                 "/sign-up"

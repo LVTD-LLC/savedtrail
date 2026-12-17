@@ -10,7 +10,7 @@ order = 0
 
 [Create an account](/sign-up), verify your email, then open [Your library](/library). Save a link by entering its title and URL.
 
-To import public GitHub stars, enter a GitHub username. To import Raindrop bookmarks, enter a Raindrop access token. Each import reads one page of up to 50 entries; rerunning a page skips links already saved.
+To import public GitHub stars, enter a GitHub username. Select **Connect Raindrop** and approve access, then choose a page and select **Import Raindrop bookmarks**. Disconnecting removes the connection but keeps your imported links. Each import reads one page of up to 50 entries; rerunning a page skips links already saved.
 
 ## Search from an agent
 

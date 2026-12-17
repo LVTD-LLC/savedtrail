@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH cancelled AS (DELETE FROM raindrop_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM raindrop_connections WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d898e1d9b1258f25eee848a5149149a1293e04ca665683af9800def4cc6c6a5"
+}

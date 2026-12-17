@@ -674,3 +674,14 @@ prepared once at startup, with scripts and navigation omitted.
 curl -sS -L -i -H 'Accept: text/markdown' http://localhost:3000/
 curl -sS -L -i -H 'Accept: text/html' http://localhost:3000/
 ```
+
+### Raindrop bookmark imports
+
+Register `https://savedtrail.com/integrations/raindrop/callback` for production.
+Configure `RAINDROP_CLIENT_ID` and `RAINDROP_CLIENT_SECRET` together in the
+deployment environment. Both absent disables new connections. The client
+secret also derives the token encryption key; after rotation users must
+disconnect and reconnect. OAuth state is single use and bound to the browser
+session. SavedTrail refreshes grants on demand, not on a background schedule.
+Disconnect removes local credentials but keeps imported links; users can
+revoke the grant in Raindrop’s integrations settings.

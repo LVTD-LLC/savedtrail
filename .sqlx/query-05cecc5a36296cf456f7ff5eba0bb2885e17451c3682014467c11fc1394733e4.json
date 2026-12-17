@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO raindrop_flows(session_hash,state_hash) VALUES ($1,$2) ON CONFLICT(session_hash) DO UPDATE SET state_hash=excluded.state_hash, expires_at=excluded.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05cecc5a36296cf456f7ff5eba0bb2885e17451c3682014467c11fc1394733e4"
+}

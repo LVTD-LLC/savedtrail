@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub struct Search {
     #[serde(default)]
     pub q: String,
+    pub raindrop: Option<String>,
 }
 
 #[derive(sqlx::FromRow, Serialize)]
@@ -63,9 +64,20 @@ pub async fn page(
     Query(search_term): Query<Search>,
 ) -> Result<Response, AppError> {
     let items = search(&state, user.id, &search_term.q).await?;
+    let connected = state.raindrop.is_some()
+        && sqlx::query_scalar!("SELECT user_id FROM raindrop_connections WHERE user_id=$1", user.id)
+            .fetch_optional(&state.pool)
+            .await?
+            .is_some();
     let body = html! {
         section class="page library" {
             h1 { "Your library" }
+            @match search_term.raindrop.as_deref() {
+                Some("failed") => div class="alert" role="alert" { "Raindrop connection canceled or expired. Please try again." },
+                Some("connected") if connected => div class="alert" role="status" { "Raindrop connected. Choose a page below to import bookmarks." },
+                Some("disconnected") if !connected => div class="alert" role="status" { "Raindrop disconnected. Imported links remain in your library." },
+                _ => {}
+            }
             form class="form lib-search" role="search" method="get" action="/library" {
                 input type="search" name="q" aria-label="Search saved links" placeholder="Search by title, URL or source" value=(search_term.q);
                 button class="btn btn-primary" { "Search" }
@@ -93,34 +105,34 @@ pub async fn page(
             h2 { "Import bookmarks" }
             p class="muted" { "Import up to 50 links per page. Already saved links are skipped." }
             div class="lib-sources" {
-                @for (source,label,field,kind,hint) in [
-                    ("github","GitHub stars","Public username","text","octocat"),
-                    ("raindrop","Raindrop","Access token","password","Paste your token")
-                ] {
-                    form class="form lib-source" method="post" action="/library/import" {
-                        h3 {
-                            @if source == "github" { (views::pages::github_logo()) }
-                            @else {
-                                svg viewBox="0 0 24 24" aria-hidden="true" {
-                                    path fill="#329bea" d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {}
-                                    path stroke="white" fill="none" stroke-width="1.5" stroke-linecap="round" d="M8 15q0 3 3 4" {}
-                                }
-                            }
-                            (label)
-                        }
-                        input type="hidden" name="provider" value=(source);
-                        div class="lib-fields" {
-                            label { (field) input required type=(kind) name="credential" autocomplete="off" placeholder=(hint); }
+                form class="form lib-source" method="post" action="/library/import" {
+                    h3 { (views::pages::github_logo()) "GitHub stars" }
+                    input type="hidden" name="provider" value="github";
+                    div class="lib-fields" {
+                        label { "Public username" input required type="text" name="credential" autocomplete="off" placeholder="octocat"; }
+                        label { "Page" input type="number" min="1" value="1" required name="page"; }
+                    }
+                    p { "Public stars only. No sign-in needed." }
+                    button class="btn btn-block" { "Import GitHub stars" }
+                }
+                div class="form lib-source" {
+                    h3 { "Raindrop" }
+                    @if connected {
+                        form class="form" method="post" action="/library/import" {
+                            input type="hidden" name="provider" value="raindrop";
                             label { "Page" input type="number" min="1" value="1" required name="page"; }
+                            button class="btn btn-block" { "Import Raindrop bookmarks" }
                         }
-                        p {
-                            @if source == "github" { "Public stars only. No sign-in needed." }
-                            @else {
-                                a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer" { "Get a test token" }
-                                " from your Raindrop app. We don’t store it."
-                            }
+                        form method="post" action="/integrations/raindrop/disconnect" {
+                            button class="btn btn-block" { "Disconnect Raindrop" }
                         }
-                        button class="btn btn-block" { @if source == "github" { "Import GitHub stars" } @else { "Import Raindrop bookmarks" } }
+                    } @else if state.raindrop.is_some() {
+                        p { "Connect once, then import bookmarks when you choose. We never edit your Raindrop collection." }
+                        form method="post" action="/integrations/raindrop/connect" {
+                            button class="btn btn-primary btn-block" { "Connect Raindrop" }
+                        }
+                    } @else {
+                        p { "Raindrop is not configured." }
                     }
                 }
             }
@@ -141,6 +153,7 @@ pub async fn page(
 #[derive(Deserialize)]
 pub struct ImportPage {
     provider: String,
+    #[serde(default)]
     credential: String,
     page: u32,
 }
@@ -148,8 +161,11 @@ pub struct ImportPage {
 pub async fn import_page(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
-    Form(input): Form<ImportPage>,
+    Form(mut input): Form<ImportPage>,
 ) -> Result<Response, AppError> {
+    if input.provider == "raindrop" {
+        input.credential = crate::raindrop::access(&state, user.id).await?;
+    }
     let (request, source) = import_request(&input)?;
     let response = request
         .send()
@@ -158,7 +174,7 @@ pub async fn import_page(
     if !response.status().is_success() {
         let message = match (source, response.status().as_u16()) {
             ("GitHub", 404) => "GitHub user not found. Enter the username without @.",
-            ("Raindrop", 401 | 403) => "Raindrop rejected the token. Copy a fresh test token from your app settings.",
+            ("Raindrop", 401 | 403) => "Raindrop access expired. Disconnect and reconnect in your library.",
             (_, 429) | ("GitHub", 403) => "Import limit reached. Try again later.",
             _ => "The source declined this request. Check your details and retry.",
         };
@@ -199,6 +215,7 @@ fn import_request(input: &ImportPage) -> Result<(reqwest::RequestBuilder, &'stat
     }
     let client = reqwest::Client::builder()
         .user_agent("SavedTrail bookmark importer")
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(8))
         .build()?;
     Ok(match input.provider.as_str() {

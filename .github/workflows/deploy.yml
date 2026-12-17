@@ -32,6 +32,10 @@ on:
         required: true
       EMAIL_VERIFICATION_KEY:
         required: true
+      RAINDROP_CLIENT_ID:
+        required: true
+      RAINDROP_CLIENT_SECRET:
+        required: true
       MAILGUN_SENDING_KEY:
         required: true
 
@@ -103,6 +107,8 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           EMAIL_VERIFICATION_KEY: ${{ secrets.EMAIL_VERIFICATION_KEY }}
           MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+          RAINDROP_CLIENT_ID: ${{ secrets.RAINDROP_CLIENT_ID }}
+          RAINDROP_CLIENT_SECRET: ${{ secrets.RAINDROP_CLIENT_SECRET }}
         run: |
           # Boots Postgres the first time; skipped when it already exists.
           kamal accessory boot all
@@ -116,6 +122,8 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           EMAIL_VERIFICATION_KEY: ${{ secrets.EMAIL_VERIFICATION_KEY }}
           MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+          RAINDROP_CLIENT_ID: ${{ secrets.RAINDROP_CLIENT_ID }}
+          RAINDROP_CLIENT_SECRET: ${{ secrets.RAINDROP_CLIENT_SECRET }}
         run: kamal lock release || true
 
       - name: Verify deployed revision
