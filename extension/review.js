@@ -66,21 +66,36 @@ async function start() {
         const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
         const items = await capture(tab);
         if (!items.length) {
-            footer.textContent = 'Check that Bookmarks is selected. You can switch tabs after starting. Leave this X tab open and return here to check progress.';
+            const {importTab,lastImport} = await chrome.storage.session.get(['importTab','lastImport']);
+            const access = {origins:['https://x.com/*']};
+            const granted = await chrome.permissions.contains(access);
+            footer.textContent = 'Your current page stays still. Opening the import tab pauses scrolling. Close that tab to stop.';
             const info = document.createElement('p');
-            info.textContent = 'SavedTrail will scroll down automatically from here and save each post’s link and visible text. Start at the top for your full history.';
+            if (lastImport && !importTab) {
+                const summary = document.createElement('p');
+                summary.textContent = lastImport.confirmed
+                    ? 'Last import · ' + lastImport.confirmed + ' confirmed · ' + lastImport.dated + ' save dates found'
+                    : 'No bookmarks loaded last time. Check X and retry.';
+                main.append(summary);
+            }
+            info.textContent = importTab ? 'A bookmark import is already open.' :
+                'SavedTrail uses a temporary background tab to save X bookmarks from the top, including text and estimated save dates when available. Allow access to x.com to start.';
             const button = document.createElement('button');
-            button.textContent = 'I’m on Bookmarks — start import';
+            button.textContent = importTab ? 'View import' : 'Start background import';
             button.onclick = async () => {
                 button.disabled = true;
                 try {
-                    const [frame] = await chrome.scripting.executeScript({
-                        target:{tabId:tab.id}, files:['model.js','history.js']
-                    });
-                    if (!frame?.result) throw new Error();
+                    if (importTab) {
+                        await chrome.tabs.update(importTab.id,{active:true});
+                        return window.close();
+                    }
+                    if (!await chrome.permissions.request(access)) throw new Error('Allow temporary X access to import bookmarks.');
+                    footer.textContent = 'Starting background import…';
+                    const reply = await chrome.runtime.sendMessage({startHistory:{tabId:tab.id,release:!granted}});
+                    if (!reply?.started) throw new Error(reply?.error || 'Could not start the import.');
                     window.close();
-                } catch {
-                    footer.textContent = 'Open X Bookmarks and try again.';
+                } catch (error) {
+                    footer.textContent = error.message;
                     button.disabled = false;
                 }
             };

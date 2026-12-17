@@ -3,11 +3,8 @@
 (() => {
     if (!/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/(?:bookmarks|history)(?:\/|[?#]|$)/.test(location.href)) return false;
     const shared = /^\/i\/history(?:\/|$)/.test(location.pathname);
-    const initialTab = shared ? selectedHistoryTab() : null;
-    if (initialTab === 'likes') return false;
-    // Some X layouts expose no selected-tab state. User explicitly confirmed
-    // Bookmarks in the popup. Stop before any page action could change feeds.
-    const manual = shared && !initialTab;
+    if (!new URL(location.href).searchParams.has('savedtrail_sync')) return false;
+    if (shared && selectedHistoryTab() !== 'bookmarks') return false;
     if (globalThis.savedTrailImport?.isConnected) return true;
     const start = location.href;
     const panel = document.createElement('div');
@@ -33,6 +30,7 @@
     document.body.append(panel);
 
     const confirmed = new Set();
+    let dated = 0;
     const pending = new Map();
     const stepMs = 500;
     let timer;
@@ -48,29 +46,22 @@
             : pending.size ? ' · ' + pending.size + ' pending'
             : ending ? ' · Finished'
             : paused ? ' · Paused'
-            : stalled() ? ' · No more posts loaded'
+            : !document.hidden ? ' · Switch tabs to continue'
             : idleMs >= 2000 ? ' · Waiting for X…' : ' · Auto-scrolling');
         if (status.textContent !== message) status.textContent = message;
         toggle.hidden = ending && !failed;
-        toggle.textContent = failed ? 'Retry' : paused || stalled() ? 'Resume' : 'Pause';
-        stop.textContent = failed ? 'Discard pending' : ending || stalled() ? 'Close' : 'Finish';
+        toggle.textContent = failed ? 'Retry' : paused ? 'Resume' : 'Pause';
+        stop.textContent = failed ? 'Discard pending' : ending ? 'Close' : 'Finish';
         stop.disabled = ending && busy;
     }
-    function guard(event) {
-        if (event.composedPath().includes(panel)) return;
-        if (event.key === 'Tab' && (event.ctrlKey || event.altKey || event.metaKey)) return;
-        if (event.type === 'keydown' && !['Enter',' ','ArrowLeft','ArrowRight','Tab'].includes(event.key)) return;
-        close();
-    }
-    const actions = ['pointerdown', 'click', 'keydown'];
-    if (manual) {
-        for (const action of actions) window.addEventListener(action, guard, true);
-    }
-    function close() {
-        for (const action of actions) window.removeEventListener(action, guard, true);
+    function close(reason) {
+        if (closed) return;
+        const historyEnd = reason === 'complete' ? 'complete' : 'cancel';
+        void chrome.runtime.sendMessage({historyEnd,confirmed:confirmed.size,dated}).catch(() => {});
         closed = true;
         observer.disconnect();
         window.removeEventListener('pagehide', close);
+        document.removeEventListener('visibilitychange', render);
         clearTimeout(timer);
         pending.clear();
         panel.remove();
@@ -79,8 +70,7 @@
     function active() {
         if (closed || !panel.isConnected || location.href !== start) return false;
         if (!shared) return true;
-        const current = selectedHistoryTab();
-        return manual ? current !== 'likes' : current === 'bookmarks';
+        return selectedHistoryTab() === 'bookmarks';
     }
     async function flush() {
         if (busy || failed || !pending.size || !active()) return;
@@ -93,7 +83,10 @@
             try {
                 const reply = await chrome.runtime.sendMessage({history:batch.map(([, post]) => post)});
                 error = reply?.error;
-                if (Number.isInteger(reply?.confirmed) && reply.confirmed <= batch.length) count = reply.confirmed;
+                if (Number.isInteger(reply?.confirmed) && reply.confirmed >= 0 && reply.confirmed <= batch.length) {
+                    count = reply.confirmed;
+                    if (Number.isInteger(reply.dated) && reply.dated >= 0 && reply.dated <= count) dated += reply.dated;
+                }
             } catch { /* Leave unacknowledged posts in the queue. */ }
             for (let i = 0; i < count; i++) {
                 confirmed.add(batch[i][0]);
@@ -130,13 +123,13 @@
             void flush();
             return;
         }
-        // Count only active ticks. A stalled feed and the end of history
-        // look alike, so leave a way to resume either one.
+        // Idle time excludes foreground time, pauses and in-flight writes.
         idleMs += stepMs;
-        if (idleMs === 2000 || stalled()) render();
+        if (stalled()) return close('complete');
+        if (idleMs === 2000) render();
         // A virtualized feed may briefly unmount every row during a load.
         // Wait there, but don't let one unsupported card block the feed.
-        if (!visible || stalled()) return;
+        if (!visible) return;
         if (incomplete && settlingMs < 2000) {
             settlingMs += stepMs;
             return;
@@ -153,11 +146,11 @@
     async function tick() {
         if (closed) return;
         if (!active()) return close();
-        if (!ending && !failed && !paused && !stalled()) {
+        if (!ending && !failed && !paused && document.hidden) {
             if (!busy) step();
             // Chained page timers can slow to one per minute in hidden tabs.
             // Only request the next step while this import is running.
-            if (document.hidden && !stalled()) {
+            if (!closed) {
                 try {
                     if (await chrome.runtime.sendMessage({historyTick:true}) === true) {
                         void tick();
@@ -174,18 +167,19 @@
     observer.observe(document.body, {subtree:true, childList:true, characterData:true,
         attributeFilter:['aria-selected','aria-current','aria-pressed']});
     window.addEventListener('pagehide', close, {once:true});
+    document.addEventListener('visibilitychange', render);
     toggle.onclick = () => {
         if (failed) {
             failed = '';
             void flush();
         } else {
-            paused = !paused && !stalled();
+            paused = !paused;
             idleMs = 0;
             render();
         }
     };
     stop.onclick = () => {
-        if (failed || ending || stalled()) return close();
+        if (failed || ending) return close();
         ending = true;
         observer.disconnect();
         render();

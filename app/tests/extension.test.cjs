@@ -17,9 +17,10 @@ test('capture validates URLs and respects SavedTrail byte and character limits',
     assert.equal(Buffer.byteLength(item.title),500);
     assert.equal(item.context.length,4000);
 });
-test('no browsing history, persistent X access or cookies', () => {
+test('X access is optional and no browsing history or cookie permissions are required', () => {
     const m = require('../../extension/manifest.json');
-    assert.deepEqual(m.permissions, ['activeTab','scripting']);
+    assert.deepEqual(m.permissions, ['activeTab','scripting','storage']);
+    assert.deepEqual(m.optional_host_permissions, ['https://x.com/*']);
     assert.deepEqual(m.host_permissions, ['https://savedtrail.com/*']);
 });
 
@@ -115,11 +116,11 @@ test('X history can only create bookmarks from a top-level X bookmarks page, wit
         getURL:name => 'chrome-extension://test/' + name,
         onMessage:{addListener(fn) { listener = fn; }}
     }};
-    const scope = vm.createContext({chrome, URL, setTimeout, clearTimeout, postLink, preparePost, prepare, importScripts() {}});
+    const scope = vm.createContext({chrome, URL, setTimeout, clearTimeout, postLink, preparePost, prepare, async addBookmarkDates() {}, importScripts() {}});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
     scope.submit = async fields => { calls.push(fields); return {title:'private', context:'private'}; };
     const sender = {url:'https://x.com/i/bookmarks/1234',frameId:0,tab:{id:5}};
-    const post = {url:'https://x.com/ann/status/123?utm=test', text:'original tweet', edit_context:'overwrite'};
+    const post = {url:'https://x.com/ann/status/123?utm=test', text:'original tweet', edit_context:'overwrite', saved_at:'2020-01-01T00:00:00Z'};
     for (const other of [{...sender,frameId:1},{...sender,url:'https://x.com/home'},
         {...sender,url:'https://x.com.evil.example/i/bookmarks'}]) {
         assert.notEqual(listener({history:[post]}, other, assert.fail),true);
@@ -129,12 +130,13 @@ test('X history can only create bookmarks from a top-level X bookmarks page, wit
     const reply = await new Promise(resolve => {
         assert.equal(listener({history:[post]},sender,resolve),true);
     });
-    assert.equal(JSON.stringify(reply),'{"confirmed":1}');
+    assert.equal(JSON.stringify(reply),'{"confirmed":1,"dated":0}');
     assert.equal(calls.length,1);
     assert.equal(calls[0].url,'https://x.com/ann/status/123');
     assert.equal(calls[0].content,'original tweet');
     assert.equal(calls[0].context,'');
     assert.equal(calls[0].edit_context,undefined);
+    assert.equal(calls[0].saved_at,undefined);
 });
 
 test('history import acknowledges only the committed prefix of a failed batch', async () => {
@@ -143,7 +145,7 @@ test('history import acknowledges only the committed prefix of a failed batch', 
         getURL:name => 'chrome-extension://test/' + name,
         onMessage:{addListener(fn) { listener = fn; }}
     }};
-    const scope = vm.createContext({chrome, URL, postLink, preparePost, prepare, importScripts() {}});
+    const scope = vm.createContext({chrome, URL, postLink, preparePost, prepare, async addBookmarkDates() {}, importScripts() {}});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
     let writes = 0;
     scope.submit = async () => { if (++writes === 2) throw new Error('test failure'); };
@@ -224,14 +226,14 @@ function historySession(ids, tab = 'bookmarks') {
         isConnected:true, setAttribute() {}, style:{}, append() {}, attachShadow:element,
         remove() { this.isConnected = false; }
     });
-    const document = {body:element(), dispatchEvent(event) { events.push(event); }, createElement(tag) {
+    const document = {body:element(), hidden:true, addEventListener() {}, removeEventListener() {}, dispatchEvent(event) { events.push(event); }, createElement(tag) {
         const node = element();
         if (tag === 'button') controls.push(node);
         return node;
     }};
     const feed = {ids, tab};
     const scope = vm.createContext({
-        document, Event, innerHeight:1000, location:new URL('https://x.com/i/history'),
+        document, Event, URL, innerHeight:1000, location:new URL('https://x.com/i/history?savedtrail_sync=test'),
         window:{
             scrollY:0,
             addEventListener(type, fn) { listeners[type] = fn; },
@@ -243,7 +245,13 @@ function historySession(ids, tab = 'bookmarks') {
         selectedHistoryTab:()=>feed.tab,
         postRows:()=>feed.ids.map(id=>({id, getBoundingClientRect:()=>({width:400,height:120,top:50,bottom:170})})),
         readPost:row=>row.id && ({url:'https://x.com/ann/status/'+row.id,text:'Sample'}),
-        chrome:{runtime:{sendMessage({history, historyTick}) {
+        chrome:{runtime:{sendMessage({history, historyTick, historyEnd, confirmed, dated}) {
+            if (historyEnd) {
+                feed.end = historyEnd;
+                feed.summary = {confirmed, dated};
+                return Promise.resolve();
+            }
+            if (historyTick && !feed.useWorker) throw new Error('test page timer fallback');
             if (historyTick) return new Promise(resolve=>{ wake = resolve; });
             batches.push(Array.from(history, post=>post.url.split('/').pop()));
             return new Promise(resolve=>{ acknowledge = resolve; });
@@ -260,7 +268,7 @@ function historySession(ids, tab = 'bookmarks') {
             }
         },
         async wake() { const reply = wake; wake = null; reply(true); await new Promise(resolve=>setImmediate(resolve)); },
-        async confirm(confirmed) { acknowledge({confirmed}); await new Promise(resolve=>setImmediate(resolve)); }
+        async confirm(confirmed, dated = 0) { acknowledge({confirmed,dated}); await new Promise(resolve=>setImmediate(resolve)); }
     };
 }
 
@@ -268,7 +276,7 @@ test('backfill waits for saves and partially mounted rows, deduplicates overlaps
     const s = historySession([1, 2]);
     s.advance(40);
     assert.deepEqual(s.scrolls, []);
-    await s.confirm(2);
+    await s.confirm(2,1);
     s.advance();
     assert.ok(s.scrolls[0] > 0 && s.scrolls[0] < 1000);
     s.feed.ids = [];
@@ -287,10 +295,8 @@ test('backfill waits for saves and partially mounted rows, deduplicates overlaps
     s.advance(20);
     assert.equal(s.scrolls.length, stopped);
     assert.equal(s.batches.length, 2);
-    assert.equal(s.toggle.textContent, 'Resume');
-    s.toggle.onclick();
-    s.advance();
-    assert.deepEqual(s.batches[2], ['4']);
+    assert.equal(s.feed.end, 'complete');
+    assert.deepEqual(s.feed.summary,{confirmed:3,dated:1});
 });
 
 test('partial save pauses scrolling, retries only unsaved posts and honors Finish while saving', async () => {
@@ -314,7 +320,7 @@ test('partial save pauses scrolling, retries only unsaved posts and honors Finis
 test('a hidden tab advances on worker replies, notifies the feed and still stops on Likes', async () => {
     const s = historySession([1]);
     await s.confirm(1);
-    s.document.hidden = true;
+    s.feed.useWorker = true;
     s.advance();
     assert.equal(s.scrolls.length, 1);
     assert.equal(s.events[0].type, 'scroll');
@@ -344,8 +350,11 @@ test('a tab switch cannot resume a paused import and leaving the feed stops the 
     s.document.hidden = false;
     s.toggle.onclick();
     s.advance();
+    assert.equal(s.scrolls.length, 0);
+    s.document.hidden = true;
+    s.advance();
     assert.equal(s.scrolls.length, 1);
-    assert.deepEqual(s.events, []);
+    assert.equal(s.events.length, 1);
     s.feed.tab = 'likes';
     s.feed.ids = [2];
     s.advance();
@@ -354,13 +363,10 @@ test('a tab switch cannot resume a paused import and leaving the feed stops the 
     assert.equal(s.batches.length, 1);
     assert.deepEqual(s.listeners, {});
 
-    const manual = historySession([1], null);
-    await manual.confirm(1);
-    manual.listeners.keydown({type:'keydown', key:'Tab', ctrlKey:true, composedPath:()=>[]});
-    manual.listeners.pointerdown({composedPath:()=>[]});
-    manual.advance();
-    assert.deepEqual(manual.scrolls, []);
-    assert.deepEqual(manual.listeners, {});
+    assert.equal(s.feed.end, 'cancel');
+    const unknown = historySession([1], null);
+    assert.deepEqual(unknown.batches, []);
+    assert.deepEqual(unknown.listeners, {});
 });
 
 test('X client-side navigation uses the current tab route but never changes origin or sends notes', async () => {
@@ -370,7 +376,7 @@ test('X client-side navigation uses the current tab route but never changes orig
         onMessage:{addListener(fn) { listener = fn; }}
     }};
     const requests = [];
-    const scope = vm.createContext({chrome, URL, postLink, preparePost, importScripts() {}, URLSearchParams, AbortSignal,
+    const scope = vm.createContext({chrome, URL, postLink, preparePost, async addBookmarkDates() {}, importScripts() {}, URLSearchParams, AbortSignal,
         fetch:async (url, opts) => {
             requests.push({url, fields:opts.body});
             return Response.json({title:'Mine', context:'private'});
@@ -383,7 +389,7 @@ test('X client-side navigation uses the current tab route but never changes orig
         assert.notEqual(listener(message,other,assert.fail), true);
     }
     const save = () => new Promise(resolve=>listener(message,sender,resolve));
-    assert.deepEqual(JSON.parse(JSON.stringify(await save())), {confirmed:1});
+    assert.deepEqual(JSON.parse(JSON.stringify(await save())), {confirmed:1,dated:0});
     assert.equal(requests.length,1);
     assert.equal(requests[0].url,'https://savedtrail.com/library/capture/content');
     assert.equal(requests[0].fields.get('content'), message.history[0].text);
@@ -395,4 +401,138 @@ test('X client-side navigation uses the current tab route but never changes orig
         assert.match(result.error, reason);
         assert.doesNotMatch(result.error, /private/);
     }
+});
+
+test('X bookmark order yields a save date only for plausible timestamps and matching posts', () => {
+    const {datesFromTimeline} = require('../../extension/bookmark-dates.js');
+    const ms = Date.parse('2023-02-01T12:34:56.123Z');
+    const index = time => String((BigInt(time) << 20n) + 999999n);
+    function entry(rest_id, sortIndex, created_at = '2022-01-01T00:00:00Z') {
+        const tweet = {rest_id, legacy:{created_at}};
+        return {sortIndex, content:{itemContent:{tweet_results:{result:{tweet}}}}};
+    }
+    const entries = [
+        entry('123',index(ms)), entry('124',index(Date.now()+60000)),
+        entry('125',index(ms),'2024-01-01T00:00:00Z'), entry('126','not a number'),
+        entry('127',undefined), entry('128',index(ms),'invalid'), {content:{}}
+    ];
+    const dates = new Map();
+    datesFromTimeline({home:{timeline:{instructions:[{entries}]}}}, dates);
+    assert.equal(dates.size,0);
+    datesFromTimeline({bookmark_timeline_v2:{timeline:{instructions:[{entries}]}}}, dates);
+    assert.deepEqual([...dates], [['123',ms]]);
+});
+
+function backgroundSession() {
+    const removed = [], released = [], registered = [], session = {};
+    let onRemoved;
+    const source = {url:'https://x.com/i/history', historyTab:'bookmarks'};
+    const helper = {id:2, status:'complete'};
+    const chrome = {
+        storage:{session:{
+            get:async () => ({...session}),
+            set:async changes => Object.assign(session,changes),
+            remove:async key => delete session[key]
+        }},
+        permissions:{remove:async access => released.push(...access.origins)},
+        tabs:{
+            onRemoved:{addListener(fn) { onRemoved = fn; }},
+            create:async options => Object.assign(helper, options),
+            get:async id => { assert.equal(id,helper.id); return helper; },
+            remove:async id => { removed.push(id); onRemoved(id); }
+        },
+        scripting:{
+            registerContentScripts:async scripts => registered.push(...scripts),
+            unregisterContentScripts:async () => {},
+            executeScript:async ({target,files,world,args,func}) => {
+                if (target.tabId === 1) {
+                    assert.deepEqual([...files], ['model.js','read.js']);
+                    return [{result:source}];
+                }
+                assert.equal(target.tabId,helper.id);
+                if (world === 'MAIN') {
+                    assert.deepEqual([...target.documentIds],['helper-document']);
+                    return [{result:func(...args)}];
+                }
+                assert.deepEqual([...files],['model.js','history.js']);
+                return [{result:true}];
+            }
+        },
+        runtime:{onMessage:{addListener() {}}}
+    };
+    const window = {savedTrailBookmarkDates:new Map([['9', Date.UTC(2023,1,1)],['11',Date.now()+60000]])};
+    const scope = vm.createContext({chrome,window,URL,crypto,importScripts() {},setTimeout:fn=>fn()});
+    for (const script of ['worker','background']) {
+        vm.runInContext(fs.readFileSync(require.resolve('../../extension/'+script+'.js'),'utf8'),scope);
+    }
+    return {scope,helper,source,session,removed,released,registered};
+}
+
+test('the worker owns a single inactive helper, accepts its dates and closes only that tab', async () => {
+    const {scope,helper,session,removed,released,registered} = backgroundSession();
+    const [first,second] = await Promise.all([1,2].map(()=>scope.startImport({tabId:1,release:true})));
+    assert.equal(first.started,true);
+    assert.match(second.error,/already/);
+    assert.equal(helper.active,false);
+    assert.match(helper.url,/^https:\/\/x\.com\/i\/history\?savedtrail_sync=.+/);
+    assert.deepEqual([...registered[0].matches],[helper.url]);
+    assert.equal(registered[0].runAt,'document_start');
+    const sender = {tab:helper,url:helper.url,documentId:'helper-document'};
+    const items = [9,10,11].map(id=>({url:'https://x.com/person/status/'+id}));
+    await assert.rejects(scope.addBookmarkDates({...sender,tab:{id:1}},items),/ended/);
+    await scope.addBookmarkDates(sender,items);
+    assert.deepEqual(items.map(item=>item.saved_at),['2023-02-01T00:00:00.000Z',undefined,undefined]);
+    await scope.endImport(1,true);
+    assert.equal(session.importTab.id,2);
+    await scope.endImport(helper.id,true,{confirmed:3,dated:1});
+    assert.equal(session.importTab,undefined);
+    assert.deepEqual(session.lastImport,{confirmed:3,dated:1});
+    assert.deepEqual(removed,[2]);
+    assert.deepEqual(released,['https://x.com/*']);
+    await assert.rejects(scope.addBookmarkDates(sender,items),/ended/);
+});
+
+test('cleanup leaves a foreground or repurposed tab and existing site access alone', async () => {
+    for (const change of [{active:true},{url:'https://x.com/home'},{pendingUrl:'https://example.org/'}]) {
+        const {scope,helper,removed,released} = backgroundSession();
+        assert.equal((await scope.startImport({tabId:1,release:false})).started,true);
+        Object.assign(helper,change);
+        await scope.endImport(helper.id,true);
+        assert.deepEqual(removed,[]);
+        assert.deepEqual(released,[]);
+    }
+    const {scope,source,registered,released} = backgroundSession();
+    source.historyTab = 'likes';
+    assert.match((await scope.startImport({tabId:1,release:true})).error,/Bookmarks/);
+    assert.deepEqual(registered,[]);
+    assert.deepEqual(released,['https://x.com/*']);
+});
+
+test('History reads server-rendered bookmark dates and later BookmarkTimeline pages', async () => {
+    const {datesFromPage} = require('../../extension/bookmark-dates.js');
+    const ms = Date.UTC(2023,1,1);
+    const sort_index = String(BigInt(ms) << 20n);
+    const data = entries => ({bookmark_timeline_v2:{timeline:{instructions:[{entries}]}}});
+    const initial = JSON.stringify(data([
+        {entry_id:'tweet-111',sort_index},
+        {entry_id:'tweet-222'}, {entry_id:'cursor-bottom-1',sort_index},
+        {entry_id:'tweet-2000000000000000000',sort_index}
+    ]));
+    const dates = new Map();
+    datesFromPage(initial.replace('bookmark_timeline_v2','home'),dates);
+    assert.equal(dates.size,0);
+    datesFromPage(JSON.stringify(initial),dates);
+    assert.deepEqual([...dates],[['111',ms]]);
+
+    const window = {fetch:async url=>({url,ok:true,clone:()=>({json:async()=>({data:data([
+        {sort_index,content:{itemContent:{tweet_results:{result:{rest_id:'333'}}}}}
+    ])})})})};
+    const scope = vm.createContext({window,URL,location:new URL('https://x.com/i/history'),
+        document:{addEventListener() {}},XMLHttpRequest:class {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/bookmark-dates.js'),'utf8'),scope);
+    await window.fetch('https://api.x.com/graphql/id/Likes');
+    await window.fetch('https://example.org/graphql/id/BookmarkTimeline');
+    assert.equal(window.savedTrailBookmarkDates.size,0);
+    await window.fetch('https://api.x.com/graphql/id/BookmarkTimeline?variables=example');
+    assert.equal(window.savedTrailBookmarkDates.get('333'),ms);
 });

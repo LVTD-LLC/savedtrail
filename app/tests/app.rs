@@ -3001,3 +3001,27 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
         assert_eq!(send(&app, form(path, &invalid, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
     }
 }
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn chrome_capture_backdates_a_previous_import_and_keeps_the_earliest_save(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "first@example.com").await;
+    let app = app(pool);
+    let path = "/library/capture/content";
+    let base = "url=https://x.com/anne/status/99&title=Link&content=Example";
+    assert_eq!(send(&app, form(path, &format!("{base}&context=Mine"), Some(&cookie))).await.0, StatusCode::OK);
+    for change in ["&saved_at=2023-02-01T12:34:56.123Z", "&saved_at=2024-01-02T00:00:00Z", ""] {
+        let (status, _, body) = send(&app, form(path, &format!("{base}{change}"), Some(&cookie))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, _, page) = send(&app, get("/library?q=2023-02-01+Mine", Some(&cookie))).await;
+        assert!(page.contains("https://x.com/anne/status/99"));
+    }
+    for (invalid, status) in [
+        ("2999-01-01T00:00:00Z", StatusCode::BAD_REQUEST),
+        ("1960-01-01T00:00:00Z", StatusCode::BAD_REQUEST),
+        ("oops", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let req = form(path, &format!("{base}&saved_at={invalid}"), Some(&cookie));
+        assert_eq!(send(&app, req).await.0, status);
+    }
+}

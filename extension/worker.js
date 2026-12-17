@@ -1,4 +1,4 @@
-importScripts('model.js');
+importScripts('model.js','background.js');
 
 // Content scripts may submit X permalinks only. Never return library data
 // to the source tab or allow edit fields through this channel.
@@ -51,8 +51,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const popup = sender.url === chrome.runtime.getURL('review.html');
     const {editId} = message;
     if (!popup && editId !== undefined) return;
+    if (popup && message.startHistory) {
+        startImport(message.startHistory).then(respond, () => respond({error:'Could not start the background import.'}));
+        return true;
+    }
+    if (message.historyEnd && sender.frameId === 0 && sender.tab) {
+        const {confirmed, dated} = message;
+        const complete = message.historyEnd === 'complete' && Number.isSafeInteger(confirmed) &&
+            Number.isSafeInteger(dated) && dated >= 0 && dated <= confirmed;
+        endImport(sender.tab.id, complete, {confirmed,dated}).then(respond);
+        return true;
+    }
     if (message.historyTick === true && historySender(sender)) {
-        // One reply per request. No persistent loop or tab state in the worker.
+        // One reply per request. No persistent loop in the worker.
         setTimeout(() => respond(true), 500);
         return true;
     }
@@ -62,10 +73,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         writes = writes.then(async () => {
             const saved = [];
             try {
+                if (!popup) await addBookmarkDates(sender, items);
                 for (const fields of items) saved.push(await submit(fields));
-                respond(popup ? {saved} : {confirmed:saved.length});
             } catch (error) {
-                respond(popup ? {saved, error:error.message} : {confirmed:saved.length, error:error.message});
+                return respond(popup ? {saved, error:error.message} : {...counts(), error:error.message});
+            }
+            respond(popup ? {saved} : counts());
+            function counts() {
+                return {confirmed:saved.length,dated:items.slice(0,saved.length).filter(item=>item.saved_at).length};
             }
         }).catch(() => {}); // The popup may already be closed.
     }

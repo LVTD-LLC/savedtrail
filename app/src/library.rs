@@ -182,6 +182,8 @@ pub struct Capture {
     title: String,
     context: Option<String>,
     content: Option<String>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    saved_at: Option<time::OffsetDateTime>,
     edit_title: Option<String>,
     edit_context: Option<String>,
 }
@@ -209,10 +211,20 @@ pub async fn capture(
     if content.contains('\0') || content.chars().count() > 10_000 {
         return Err(AppError::Status(StatusCode::BAD_REQUEST, "Use up to 10000 characters of content.".into()));
     }
+    if input
+        .saved_at
+        .is_some_and(|date| date < time::OffsetDateTime::UNIX_EPOCH || date > time::OffsetDateTime::now_utc())
+    {
+        return Err(AppError::Status(StatusCode::BAD_REQUEST, "Use a past save date.".into()));
+    }
+    // A repeat backfill can correct an import-time timestamp. A later
+    // capture or an edit without a date must never move a bookmark forward.
     let item = sqlx::query_as!(
         Details,
-        "INSERT INTO saved_items(user_id,url,title,source,context,content) VALUES ($1,$2,$3,'Manual',$4,$7)
+        "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at)
+         VALUES ($1,$2,$3,'Manual',$4,$7,COALESCE($8,now()))
          ON CONFLICT(user_id,url) DO UPDATE SET
+         saved_at=LEAST(saved_items.saved_at, EXCLUDED.saved_at),
          title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
          context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,
          content=CASE WHEN char_length(EXCLUDED.content) >= char_length(saved_items.content)
@@ -224,7 +236,8 @@ pub async fn capture(
         context,
         input.edit_title.is_some(),
         input.edit_context.is_some(),
-        content
+        content,
+        input.saved_at
     )
     .fetch_one(&state.pool)
     .await?;

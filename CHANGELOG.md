@@ -1,5 +1,7 @@
 # Changelog
 
+- Run X bookmark backfills in a temporary inactive tab. Estimate save dates from bookmark ordering when available and keep the earliest date on repeat imports.
+
 - Store imported text separately from personal notes and search it in Library, REST and MCP. Fix Chrome saves after navigating from X Home to History.
 
 - Import X Bookmarks while browsing other tabs. Automatically scroll after confirmation, with pause, resume and retry. Recognize the new X History layout.
