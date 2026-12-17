@@ -73,7 +73,9 @@ pub async fn page(
         section class="page library" {
             h1 { "Your library" }
             @match search_term.raindrop.as_deref() {
-                Some("failed") => div class="alert" role="alert" { "Raindrop connection canceled or expired. Please try again." },
+                Some("failed") => div class="alert" role="alert" { "We couldn’t verify the Raindrop sign-in. Start again in this browser." },
+                Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. You can try connecting again." },
+                Some("exchange") => div class="alert" role="alert" { "We couldn’t get an access token from Raindrop. Please try connecting again." },
                 Some("connected") if connected => div class="alert" role="status" { "Raindrop connected. Choose a page below to import bookmarks." },
                 Some("disconnected") if !connected => div class="alert" role="status" { "Raindrop disconnected. Imported links remain in your library." },
                 _ => {}

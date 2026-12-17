@@ -355,8 +355,9 @@ img.account-avatar { object-fit: cover; }
 .lib-source { border: 1px solid var(--border); background: var(--card); padding: 22px; border-radius: var(--radius); box-shadow: var(--shadow); }
 .lib-fields { grid-template-columns: minmax(0, 1fr) 76px; margin-top: 4px; }
 .lib-source p { font-size: 13px; margin-bottom: auto; }
-.lib-source .btn { background: var(--bg); margin-top: 6px; white-space: normal; }
-.lib-source .btn:hover { border-color: var(--accent); color: var(--accent); }
+.lib-source .btn { margin-top: 6px; white-space: normal; }
+.lib-source .btn:not(.btn-primary) { background: var(--bg); }
+.lib-source .btn:not(.btn-primary):hover { border-color: var(--accent); color: var(--accent); }
 .library .lib-save { grid-template-columns: 2fr 3fr auto; }
 .library label { min-width: 0; }
 #save-link { scroll-margin-top: 100px; }

@@ -65,7 +65,8 @@ impl Client {
             key,
             http,
             callback: format!("{}/integrations/raindrop/callback", site.trim_end_matches('/')),
-            endpoint: "https://raindrop.io/oauth/access_token".into(),
+            // Use the canonical endpoint: the vanity URL returns a 307. Never forward credentials via redirects.
+            endpoint: "https://api.raindrop.io/v1/oauth/access_token".into(),
         })
     }
     fn seal(&self, user: Uuid, tokens: &Tokens) -> Result<Vec<u8>, AppError> {
@@ -185,11 +186,17 @@ pub async fn callback(
     )
     .execute(&state.pool)
     .await?;
-    if consumed.rows_affected() != 1 || query.error.is_some() {
+    if consumed.rows_affected() != 1 {
         return Ok(failed());
     }
+    if query.error.is_some() {
+        return Ok(redirect("/library?raindrop=denied"));
+    }
     let Some(code) = query.code.filter(|s| !s.is_empty() && s.len() <= 4096) else { return Ok(failed()) };
-    let Ok(tokens) = client.exchange(Some(&code), "").await else { return Ok(failed()) };
+    let Ok(tokens) = client.exchange(Some(&code), "").await else {
+        tracing::warn!("Raindrop token exchange failed");
+        return Ok(redirect("/library?raindrop=exchange"));
+    };
     let sealed = client.seal(user.id, &tokens)?;
     let result=sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) SELECT user_id,$2,now()+$3::bigint * interval '1 second' FROM sessions WHERE token_hash=$1 AND user_id=$4 AND expires_at>now() ON CONFLICT(user_id) DO UPDATE SET sealed=excluded.sealed,expires_at=excluded.expires_at",session_hash,sealed,tokens.expires_in,user.id).execute(&state.pool).await?;
     if result.rows_affected() != 1 {
@@ -253,6 +260,9 @@ mod tests {
                 assert_eq!(body["client_secret"], "test-secret");
                 if body["grant_type"] == "authorization_code" {
                     assert_eq!(body["redirect_uri"], "http://localhost:3000/integrations/raindrop/callback");
+                    if body["code"] == "rejected" {
+                        return Json(json!({"result":false,"status":400}));
+                    }
                     assert_eq!(body["code"], "abc");
                     Json(json!({"access_token":"initial","refresh_token":"renew","expires_in":30}))
                 } else {
@@ -263,6 +273,7 @@ mod tests {
         );
         let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
         let mut client = Client::new("id".into(), "test-secret".into(), SITE).unwrap();
+        assert_eq!(client.endpoint, "https://api.raindrop.io/v1/oauth/access_token");
         client.endpoint = format!("http://{addr}/token");
         let (mut state, r) = crate::build(
             app_core::Config {
@@ -283,6 +294,15 @@ mod tests {
             .unwrap();
         let first = sessions::create(&pool, owner, time::Duration::days(1)).await.unwrap();
         let other = sessions::create(&pool, owner, time::Duration::days(1)).await.unwrap();
+        for (params, notice) in [("error=access_denied", "denied"), ("code=rejected", "exchange")] {
+            let start = call(&app, "POST", "/integrations/raindrop/connect", &first).await;
+            let url = reqwest::Url::parse(start.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+            let token = url.query_pairs().find(|p| p.0 == "state").unwrap().1;
+            let path = format!("/integrations/raindrop/callback?{params}&state={token}");
+            let res = call(&app, "GET", &path, &first).await;
+            assert_eq!(res.headers()[header::LOCATION], format!("/library?raindrop={notice}"));
+            assert!(access(&state, owner).await.is_err());
+        }
         let start = call(&app, "POST", "/integrations/raindrop/connect", &first).await;
         let url = reqwest::Url::parse(start.headers()[header::LOCATION].to_str().unwrap()).unwrap();
         assert_eq!(url.host_str(), Some("raindrop.io"));
