@@ -1,5 +1,7 @@
 # Changelog
 
+- Add opt-in X bookmark history capture as you scroll, with visible text, progress, deduplication and retry without X credentials or API requests.
+
 - Save from the Chrome extension worker without opening a temporary Library tab for captures or edits.
 
 - Save the active tab, highlighted passages and selected X bookmarks instantly with the Chrome toolbar or Alt+Shift+S; autosave edits while preserving existing notes on repeat captures.

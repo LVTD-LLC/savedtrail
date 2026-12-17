@@ -44,6 +44,7 @@ async function capture(tab) {
     }
     if (items.size > 20) throw new Error('Select up to 20 posts at once.');
     if (items.size) return [...items.values()];
-    if (bookmarks) throw new Error('Highlight text across the posts you want on X Bookmarks, then click SavedTrail. You can also open a single post.');
+    if (bookmarks && !result.highlighted) return [];
+    if (bookmarks) throw new Error('Select text inside a post or clear the selection to import history.');
     return [prepare({...page, url: permalink || page.url, context: result.highlighted})];
 }

@@ -43,10 +43,10 @@ test('capture only the matching permalink, never a reply', async () => {
     assert.equal(item.url, post.url);
     assert.equal(extra, undefined);
 });
-test('bookmarks require selection, deduplicate by ID and exclude offsite links', async () => {
+test('bookmarks offer history mode without a selection, deduplicate by ID and exclude offsite links', async () => {
     const page = 'https://x.com/i/bookmarks/1234';
     const post = {url:'https://x.com/a/status/9',text:'hi'};
-    await assert.rejects(collect(page, []), /Highlight/);
+    assert.equal((await collect(page, [])).length, 0);
     const items = await collect(page, [post, post, {url:'https://evil.example/b/status/9'}], 'hi');
     assert.equal(items.length, 1);
     assert.equal(items[0].url,post.url);
@@ -70,7 +70,7 @@ test('autosave serializes the initial capture and coalesces rapid edits after po
         getURL:name => 'chrome-extension://test/' + name,
         onMessage:{addListener(fn) { listener = fn; }}
     }};
-    const scope = vm.createContext({chrome, setTimeout, clearTimeout});
+    const scope = vm.createContext({chrome, importScripts() {}, setTimeout, clearTimeout});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
     scope.submit = async (fields) => { calls.push(fields); return fields; };
     const sender = {url:chrome.runtime.getURL('review.html')};
@@ -86,7 +86,7 @@ test('autosave serializes the initial capture and coalesces rapid edits after po
 test('worker saves without a tab and does not follow sign-in redirects', async () => {
     const chrome = {runtime:{onMessage:{addListener(){}}}};
     const requests = [];
-    const scope = vm.createContext({chrome, URLSearchParams, AbortSignal,
+    const scope = vm.createContext({chrome, importScripts() {}, URLSearchParams, AbortSignal,
         fetch: async (url, opts) => {
             requests.push({url, opts});
             return requests.length === 1
@@ -103,4 +103,49 @@ test('worker saves without a tab and does not follow sign-in redirects', async (
     assert.equal(opts.method, 'POST');
     assert.equal(opts.body.get('title'), 'A&B');
     await assert.rejects(scope.submit({title:'Test'}), /Sign in/);
+});
+
+test('X history can only create bookmarks from a top-level X bookmarks page, without returning private notes', async () => {
+    let listener;
+    const calls = [];
+    const chrome = {runtime:{
+        getURL:name => 'chrome-extension://test/' + name,
+        onMessage:{addListener(fn) { listener = fn; }}
+    }};
+    const scope = vm.createContext({chrome, URL, setTimeout, clearTimeout, postLink, prepare, importScripts() {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    scope.submit = async fields => { calls.push(fields); return {title:'private', context:'private'}; };
+    const sender = {url:'https://x.com/i/bookmarks/1234',frameId:0,tab:{id:5}};
+    const post = {url:'https://x.com/ann/status/123?utm=test', text:'original tweet', edit_context:'overwrite'};
+    for (const other of [{...sender,frameId:1},{...sender,url:'https://x.com/home'},
+        {...sender,url:'https://x.com.evil.example/i/bookmarks'}]) {
+        assert.notEqual(listener({history:[post]}, other, assert.fail),true);
+    }
+    assert.notEqual(listener({history:[{url:'https://example.org'}]},sender,assert.fail),true);
+    assert.notEqual(listener({history:[post],editId:'bad'},sender,assert.fail),true);
+    const reply = await new Promise(resolve => {
+        assert.equal(listener({history:[post]},sender,resolve),true);
+    });
+    assert.equal(JSON.stringify(reply),'{"confirmed":1}');
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].url,'https://x.com/ann/status/123');
+    assert.equal(calls[0].context,'original tweet');
+    assert.equal(calls[0].edit_context,undefined);
+});
+
+test('history import acknowledges only the committed prefix of a failed batch', async () => {
+    let listener;
+    const chrome = {runtime:{
+        getURL:name => 'chrome-extension://test/' + name,
+        onMessage:{addListener(fn) { listener = fn; }}
+    }};
+    const scope = vm.createContext({chrome, URL, postLink, prepare, importScripts() {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    let writes = 0;
+    scope.submit = async () => { if (++writes === 2) throw new Error('test failure'); };
+    const sender = {url:'https://x.com/i/bookmarks',frameId:0,tab:{id:5}};
+    const history = [1,2,3].map(id => ({url:'https://x.com/u/status/'+id,text:'post'}));
+    const reply = await new Promise(resolve => listener({history},sender,resolve));
+    assert.equal(reply.confirmed, 1);
+    assert.equal(writes, 2);
 });
