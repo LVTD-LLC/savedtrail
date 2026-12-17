@@ -86,6 +86,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/integrations/raindrop/connect", post(crate::raindrop::connect))
         .route("/integrations/raindrop/callback", get(crate::raindrop::callback))
         .route("/integrations/raindrop/disconnect", post(crate::raindrop::disconnect))
+        .route("/library/context", post(crate::library::annotate))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))
         .route("/settings", get(crate::settings::page).post(crate::settings::submit))

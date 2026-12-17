@@ -16,9 +16,23 @@ pub struct Search {
     pub page: Option<u32>,
 }
 
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
+pub struct Origin {
+    pub source: String,
+    pub saved_at: String,
+    pub tags: Vec<String>,
+    /// Each entry is a full path, from the root to the leaf.
+    pub collections: Vec<String>,
+    pub note: String,
+}
+
 #[derive(Serialize)]
 #[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
 pub struct Item {
+    pub context: String,
+    #[cfg_attr(feature="api",schema(value_type=Vec<Origin>))]
+    pub origins: sqlx::types::Json<Vec<Origin>>,
     pub title: String,
     pub url: String,
     pub source: String,
@@ -82,11 +96,23 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
     let mut items = sqlx::query_as!(
         Item,
         r#"
-        SELECT title, url, source, saved_at FROM saved_items
-        WHERE user_id = $1 AND ($2 = '' OR lower(source) = $2)
+        SELECT title, url, source, saved_at, context,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'source',o.source,'saved_at',o.saved_at,'tags',o.tags,
+            'collections',o.collections,'note',o.note) ORDER BY o.saved_at DESC,o.source,o.external_id)
+            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
+        FROM saved_items i
+        WHERE user_id = $1 AND ($2 = '' OR lower(source) = $2 OR EXISTS (
+          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
+        ))
           AND NOT EXISTS (
             SELECT FROM unnest($3::text[]) AS term
-            WHERE strpos(lower(title || ' ' || url || ' ' || source), lower(term)) = 0
+            WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0
+            AND NOT EXISTS (
+              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
+              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,
+                  array_to_string(o.tags,' '),array_to_string(o.collections,' '))),lower(term)) > 0
+            )
           )
         ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5
         "#,
@@ -105,6 +131,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
 
 #[derive(Deserialize)]
 pub struct Bookmark {
+    context: Option<String>,
     title: String,
     url: String,
 }
@@ -130,8 +157,43 @@ pub async fn save(
     if title.is_empty() || title.len() > 500 {
         return Err(AppError::Status(StatusCode::BAD_REQUEST, "Enter a title under 500 bytes.".into()));
     }
-    sqlx::query("INSERT INTO saved_items(user_id,url,title,source) VALUES ($1,$2,$3,'Manual') ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title")
-        .bind(user.id).bind(url.as_str()).bind(title).execute(&state.pool).await?;
+    let context = checked_context(input.context.as_deref().unwrap_or_default())?;
+    sqlx::query!(
+        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
+        ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,
+        context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
+        user.id,
+        url.as_str(),
+        title,
+        context
+    )
+    .execute(&state.pool)
+    .await?;
+    Ok(Redirect::to("/library"))
+}
+
+fn checked_context(value: &str) -> Result<&str, AppError> {
+    if value.contains('\0') || value.chars().count() > 4000 {
+        return Err(AppError::Status(StatusCode::BAD_REQUEST, "Use up to 4000 characters of context.".into()));
+    }
+    Ok(value.trim())
+}
+
+#[derive(Deserialize)]
+pub struct Annotation {
+    url: String,
+    context: String,
+}
+
+pub async fn annotate(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    Form(input): Form<Annotation>,
+) -> Result<Redirect, AppError> {
+    let context = checked_context(&input.context)?;
+    sqlx::query!("UPDATE saved_items SET context=$3 WHERE user_id=$1 AND url=$2", user.id, input.url, context)
+        .execute(&state.pool)
+        .await?;
     Ok(Redirect::to("/library"))
 }
 
@@ -172,7 +234,7 @@ pub async fn page(
             }
             form class="lookup" role="search" method="get" action="/library" {
                 svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" { circle cx="10" cy="10" r="7" {} path d="m15 15 6 6" {} }
-                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search titles, URLs or sources" value=(query.q) maxlength="1024";
+                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, tags, collections or context" value=(query.q) maxlength="1024";
                 @if !query.source.is_empty(){input type="hidden" name="source" value=(query.source);}
                 @if !query.q.is_empty(){a href=(Search::default().link(&query.source,1)) aria-label="Clear search" { "×" }}
                 button type="submit" { "Search" }
@@ -188,6 +250,7 @@ pub async fn page(
                     form class="form" method="post" action="/library" {
                         label { "URL" input required type="url" name="url" maxlength="1800" placeholder="https://"; }
                         label { "Title" input required name="title" maxlength="500" placeholder="Link title"; }
+                        label { "Context (optional)" textarea name="context" maxlength="4000" placeholder="Where did you find this?" {} }
                         button class="btn btn-primary" { "Save link" }
                     }
                 }
@@ -213,7 +276,27 @@ pub async fn page(
                             span class="entry-source" { (item.source) }
                             time datetime=(item.saved_at.date()) { (views::short_date(item.saved_at)) }
                             span class="out" aria-hidden="true" { "↗" }
-                        } }
+                        }
+                        details class="save-details" {
+                            summary {
+                                @if !item.context.is_empty() { (item.context) }
+                                @else { "Context" }
+                                @for origin in item.origins.iter() {
+                                    @for path in &origin.collections { " · " (path) }
+                                    @for tag in &origin.tags { " #" (tag) }
+                                }
+                            }
+                            @for origin in item.origins.iter() {
+                                p { (origin.source) " · " (origin.saved_at) }
+                                @if !origin.note.is_empty() { p class="origin-note" { (origin.note) } }
+                            }
+                            form class="form" method="post" action="/library/context" {
+                                input type="hidden" name="url" value=(item.url);
+                                label { "Your context" textarea name="context" maxlength="4000" placeholder="When, where or why did you save this?" { (item.context) } }
+                                button class="btn btn-primary" { "Save context" }
+                            }
+                        }
+                        }
                     }
                 }
             }

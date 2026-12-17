@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)\n        ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,\n        context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b75a1500b7f1db5c906be046c0641012308ad1057cec8df2796db49f15371931"
+}

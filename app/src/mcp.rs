@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL or source, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","manual"]},
@@ -119,6 +119,20 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
             for item in &result.items {
                 use std::fmt::Write;
                 let _ = write!(text, "\n{} · {} · {}\n{}", item.title, item.source, item.saved_at.date(), item.url);
+                if !item.context.is_empty() {
+                    let _ = write!(text, "\nContext: {}", item.context);
+                }
+                for origin in item.origins.iter() {
+                    let _ = write!(
+                        text,
+                        "\n{} · {} · {} · {} · {}",
+                        origin.source,
+                        origin.saved_at,
+                        origin.collections.join(", "),
+                        origin.tags.join(", "),
+                        origin.note
+                    );
+                }
             }
             if let Some(page) = result.next_page {
                 text.push_str(&format!("\nNext page: {page}"));

@@ -702,3 +702,8 @@ the end. Removing that item causes a full scan. This is additive, not a
 mirror of edits or removals. Rate limits defer the current page; check
 Integrations for status. Existing Raindrop grants are scheduled by migration
 0019. Previously typed GitHub usernames were not retained.
+
+Migration 0021 replays connected sources. Each saved URL has owner-editable
+context; save_origins stores provider details separately per owner, URL,
+source and external ID. Raindrop tags, collection paths and notes and GitHub
+topics and descriptions are searchable and visible to authorized agents.
