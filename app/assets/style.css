@@ -367,10 +367,21 @@ img.account-avatar { object-fit: cover; }
 .quick-save .form { position: absolute; right: 0; top: 100%; margin: 0; width: min(390px,100%); background: var(--bg); padding: 22px; border: 2px solid var(--fg); box-shadow: 5px 5px var(--fg); }
 .quick-save[open] summary { text-decoration: underline; text-underline-offset: 5px; }
 .entries { list-style: none; padding: 0; margin: 0; }
-.bookmark-reader { max-width: 46rem; overflow-wrap: anywhere; }
-.bookmark-reader h1 { margin: 24px 0 8px; line-height: 1.15; letter-spacing: -.035em; }
-.bookmark-reader h2, .bookmark-reader h3, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 28px; padding-top: 20px; }
-.bookmark-reader h2 { font-size: 19px; }
+.bookmark-reader { max-width: 43rem; overflow-wrap: anywhere; padding-top: 32px; }
+.reader-tools, .reader-meta, .reader-origin { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+.reader-tools { justify-content: space-between; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.reader-tools a:first-child:hover, .reader-origin a { text-decoration: underline; }
+.reader-head { margin: 32px 0 24px; }
+.reader-meta, .reader-origin { color: var(--fg-muted); }
+.reader-origin:not(:empty), .reader-head .origin-note { margin-top: 14px; }
+.reader-origin { gap: 6px 16px; }
+.bookmark-reader h1 { font-size: clamp(24px, 3.5vw, 34px); font-weight: 700; margin: 12px 0; line-height: 1.22; letter-spacing: -.025em; text-wrap: pretty; }
+.reader-post { font-size: clamp(17px, 2vw, 20px); }
+.bookmark-reader h2, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
+.bookmark-reader h2 { font-size: 16px; margin-bottom: 10px; }
+.playlist-options summary { padding: 14px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
+.endpoint:has(#setup-prompt:not([hidden])) { flex-wrap: wrap; }
+#setup-prompt { width: 100%; min-height: 9rem; }
 .origin-note { white-space: pre-wrap; line-height: 1.7; }
 .entry-address { color: var(--fg-muted); font: 13px var(--mono); }
 .entry-context, .entry-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin-top: 7px; font-size: 14px; line-height: 1.5; }

@@ -3083,3 +3083,78 @@ fn bookmark_path(page: &str) -> &str {
     let start = page.find("/library/items/").unwrap();
     page[start..].split('"').next().unwrap()
 }
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn settings_clear_library_only_for_confirmed_owner(pool: PgPool) {
+    let (owner, cookie) = settings_user(&pool, "owner@example.com").await;
+    let (other, _) = settings_user(&pool, "other@example.com").await;
+    let app = app(pool.clone());
+    for id in [owner.id, other.id] {
+        sqlx::query!(
+            "INSERT INTO saved_items(user_id,url,title,source) VALUES ($1,'https://example.org','Book','Manual')",
+            id
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'',now())", id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query!("INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation) VALUES ($1,'',now(),'{}',gen_random_uuid())", id).execute(&pool).await.unwrap();
+        sqlx::query!("INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub','books')", id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for body in [
+        "action=clear_library&confirmation=DELETE&password=correct-horse",
+        "action=clear_library&confirmation=CLEAR&password=wrong",
+    ] {
+        assert_eq!(send(&app, form("/settings", body, Some(&cookie))).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(sqlx::query_scalar!("SELECT count(*) FROM saved_items").fetch_one(&pool).await.unwrap(), Some(2));
+    let body = format!("action=clear_library&confirmation=CLEAR&password=correct-horse&user_id={}", other.id);
+    assert_eq!(send(&app, form("/settings", &body, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    assert_eq!(sqlx::query_scalar!("SELECT user_id FROM saved_items").fetch_all(&pool).await.unwrap(), [other.id]);
+    assert_eq!(
+        sqlx::query_scalar!("SELECT user_id FROM source_syncs").fetch_all(&pool).await.unwrap(),
+        [other.id, other.id]
+    );
+    assert_eq!(
+        sqlx::query_scalar!("SELECT user_id FROM youtube_connections").fetch_all(&pool).await.unwrap(),
+        [other.id]
+    );
+    assert_eq!(
+        sqlx::query_scalar!("SELECT user_id FROM raindrop_connections").fetch_all(&pool).await.unwrap(),
+        [other.id]
+    );
+    assert_eq!(send(&app, get("/settings", Some(&cookie))).await.0, StatusCode::OK);
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn library_reader_and_integration_controls(pool: PgPool) {
+    let (owner, cookie) = settings_user(&pool, "reader@example.com").await;
+    let app = app(pool.clone());
+    let capture = "url=https://x.com/anne/status/123&title=X+·+%40anne+—+Read+this+post&content=Read+this+post";
+    assert_eq!(send(&app, form("/library/capture/content", capture, Some(&cookie))).await.0, StatusCode::OK);
+    let list = send(&app, get("/library", Some(&cookie))).await.2;
+    let detail = send(&app, get(bookmark_path(&list), Some(&cookie))).await.2;
+    assert!(detail.contains("<h1>X · @anne</h1>"));
+    assert_eq!(detail.matches("Read this post").count(), 1);
+    sqlx::query!(
+        r#"INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,selected,generation)
+        VALUES ($1,'',now(),'{"LL":"Liked videos"}','{LL}',gen_random_uuid())"#,
+        owner.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let page = send(&app, get("/integrations", Some(&cookie))).await.2;
+    assert!(page.contains(r#"<details class="playlist-options"><summary>Playlists to sync · 1 selected"#));
+    assert!(page.contains(r#"value="LL" checked"#));
+    if cfg!(feature = "mcp") {
+        assert!(page.contains("Copy prompt") && page.contains("/mcp") && page.contains("search_saved_items"));
+    }
+}

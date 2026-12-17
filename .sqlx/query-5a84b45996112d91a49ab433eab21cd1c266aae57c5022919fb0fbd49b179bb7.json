@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source) VALUES ($1,'https://example.org','Book','Manual')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a84b45996112d91a49ab433eab21cd1c266aae57c5022919fb0fbd49b179bb7"
+}

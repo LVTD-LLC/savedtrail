@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM social_login_flows WHERE user_id=$1 AND purpose='stars'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e247a167a08b76e172736f89f7d5b5f761d3dd3f31dd21beb1a846250f9438d"
+}

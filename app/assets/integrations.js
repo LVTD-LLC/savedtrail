@@ -1,16 +1,15 @@
 const copy = document.querySelector('[data-copy="mcp"]');
+const promptField = document.getElementById('setup-prompt');
 copy?.addEventListener('click', async () => {
-  const url = copy.previousElementSibling;
   try {
-    await navigator.clipboard.writeText(url.textContent);
+    await navigator.clipboard.writeText(promptField.value);
+    promptField.hidden = true;
     copy.textContent = 'Copied';
   } catch {
-    const range = document.createRange();
-    range.selectNodeContents(url);
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    copy.textContent = 'URL selected';
+    promptField.hidden = false;
+    promptField.focus();
+    promptField.select();
+    copy.textContent = 'Prompt selected';
   }
-  setTimeout(() => { copy.textContent = 'Copy URL'; }, 2000);
+  setTimeout(() => { copy.textContent = 'Copy prompt'; }, 2000);
 });

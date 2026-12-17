@@ -113,6 +113,7 @@ impl Notice {
             return Some(message.into());
         }
         match (self.saved.as_deref(), self.revoked.as_deref()) {
+            (Some("cleared"), _) => Some("All library content deleted. Automatic imports disconnected."),
             (Some("1"), _) => Some("Your profile has been saved."),
             (Some("passkey"), _) => Some("Your passkey is ready. Use it next time you sign in."),
             (Some("passkey-removed"), _) => Some("The passkey has been removed."),
@@ -134,6 +135,12 @@ pub enum SettingsForm {
         email: String,
         #[serde(default)]
         password: String,
+    },
+    ClearLibrary {
+        #[serde(default)]
+        password: String,
+        #[serde(default)]
+        confirmation: String,
     },
     Delete {
         #[serde(default)]
@@ -178,7 +185,8 @@ pub enum SettingsForm {
 pub struct Flash<'a> {
     pub error: Option<&'a str>,
     pub notice: Option<&'a str>,
-    /// Re-opens the deletion form with the typed confirmation on failure.
+    /// Re-open the relevant form on validation errors.
+    pub clearing: bool,
     pub confirmation: Option<&'a str>,
     /// An API key created by this request, shown exactly once.
     pub new_key: Option<&'a str>,
@@ -322,6 +330,34 @@ async fn update(
     Ok(())
 }
 
+async fn clear_library(
+    state: &SharedState,
+    id: Uuid,
+    password: String,
+    confirmation: &str,
+    token: Option<&str>,
+) -> Result<(), SettingsError> {
+    if confirmation != "CLEAR" {
+        return Err(SettingsError::Validation("Type CLEAR to delete library content."));
+    }
+    let mut tx = state.pool.begin().await?;
+    sqlx::query!("SELECT id FROM users WHERE id = $1 FOR UPDATE", id).fetch_one(&mut *tx).await?;
+    if let Some(message) =
+        prove_owner(&mut tx, id, password, token, "Enter your current password to delete library content.").await?
+    {
+        return Err(SettingsError::Validation(message));
+    }
+    // Cancel pending authorizations and sync leases before clearing the library.
+    sqlx::query!("DELETE FROM social_login_flows WHERE user_id=$1 AND purpose='stars'", id).execute(&mut *tx).await?;
+    sqlx::query!("DELETE FROM source_syncs WHERE user_id=$1", id).execute(&mut *tx).await?;
+    sqlx::query!("WITH cancelled AS (DELETE FROM raindrop_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM raindrop_connections WHERE user_id=$1",id).execute(&mut *tx).await?;
+    sqlx::query!("WITH cancelled AS (DELETE FROM youtube_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM youtube_connections WHERE user_id=$1",id).execute(&mut *tx).await?;
+    // Cascades to origins and transcripts, including user annotations.
+    sqlx::query!("DELETE FROM saved_items WHERE user_id=$1", id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn delete(
     state: &SharedState,
     id: Uuid,
@@ -380,6 +416,7 @@ pub async fn submit(
     Form(form): Form<SettingsForm>,
 ) -> Result<Response, AppError> {
     let mut profile = profile(&state.pool, user.id).await?;
+    let clearing = matches!(&form, SettingsForm::ClearLibrary { .. });
     let mut confirmation_input = None;
     let result = match form {
         SettingsForm::Profile { name, email, password } => {
@@ -394,6 +431,13 @@ pub async fn submit(
                 sessions::token_from_headers(&headers),
             )
             .await
+        }
+        SettingsForm::ClearLibrary { password, confirmation } => {
+            match clear_library(&state, user.id, password, &confirmation, sessions::token_from_headers(&headers)).await
+            {
+                Ok(()) => return Ok(Redirect::to("/settings?saved=cleared").into_response()),
+                Err(error) => Err(error),
+            }
         }
         SettingsForm::Delete { password, confirmation } => {
             confirmation_input = Some(confirmation.clone());
@@ -459,7 +503,8 @@ pub async fn submit(
     match result {
         Ok(()) => Ok(Redirect::to("/settings?saved=1").into_response()),
         Err(SettingsError::Validation(error)) => {
-            let flash = Flash { error: Some(error), confirmation: confirmation_input.as_deref(), ..Flash::default() };
+            let flash =
+                Flash { error: Some(error), clearing, confirmation: confirmation_input.as_deref(), ..Flash::default() };
             render(&state, &user, &profile, StatusCode::UNPROCESSABLE_ENTITY, flash).await
         }
         #[cfg(feature = "api")]
