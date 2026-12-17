@@ -1,104 +1,170 @@
-// The worker owns at most one temporary X tab. Keep tab ownership and
-// completion counts in browser-session memory, never bookmark contents.
-const xAccess = {origins:['https://x.com/*']};
-const dateScript = 'savedtrail-bookmark-dates';
+// One service-worker job per browser session. Only committed IDs, cursors,
+// public asset URLs and counters survive suspension. No posts or cookies.
+const importAlarm = 'savedtrail-bookmark-import';
+let running;
 let starting = false;
-let closing;
 
-async function currentImport() {
-    return (await chrome.storage.session.get('importTab')).importTab;
+async function sourceMetadata(tabId) {
+    const [frame] = await chrome.scripting.executeScript({target:{tabId},func:() => {
+        const resources = performance.getEntriesByType('resource').map(resource=>resource.name);
+        const assets = [...document.querySelectorAll('script[src],link[rel="modulepreload"]')]
+            .map(node=>node.src || node.href).concat(resources)
+            .filter(url=>url?.startsWith('https://abs.twimg.com/'))
+            .map(url=>url.split(/[?#]/)[0]);
+        // Client-side navigation can already have loaded the query. Only
+        // keep the operation ID and boolean feature switches, never the URL.
+        const entry = resources.reverse().find(url=>
+            /^https:\/\/api\.x\.com\/graphql\/[\w-]+\/BookmarkTimeline\?/.test(url));
+        let query;
+        if (entry) {
+            try {
+                const url = new URL(entry);
+                const params = JSON.parse(url.searchParams.get('variables'));
+                const variables = {count:100};
+                for (const [name,value] of Object.entries(params)) {
+                    if (/^__relay_internal__pv__\w+$/.test(name) && typeof value === 'boolean') variables[name]=value;
+                }
+                query = {id:url.pathname.split('/')[2],variables};
+            } catch { /* Server-rendered History uses the public script fallback. */ }
+        }
+        return {url:location.href,assets,query};
+    }});
+    const url = new URL(frame.result.url);
+    if (url.origin !== 'https://x.com' || !/^\/i\/(history|bookmarks)\/?$/.test(url.pathname)) {
+        throw new Error('Open X History → Bookmarks to import all bookmarks.');
+    }
+    const assets = [...new Set(frame.result.assets.filter(publicAsset))];
+    if (!assets.length) throw new Error('Reload X History, wait for Bookmarks to load and try again.');
+    return {assets,query:frame.result.query};
 }
 
-async function endImport(id, closeTab, summary) {
-    const job = await currentImport();
-    if (!job || job.id !== id || closing === id) return;
-    closing = id;
-    try {
-        if (closeTab) {
-            if (summary) await chrome.storage.session.set({lastImport:summary});
-            const tab = await chrome.tabs.get(id).catch(() => null);
-            // Never close a tab the user has brought forward or navigated away.
-            if (tab && !tab.active && tab.url === job.url && !tab.pendingUrl) {
-                await chrome.tabs.remove(id).catch(() => {});
-            }
+async function releaseAccess() {
+    const {importGrant} = await chrome.storage.local.get('importGrant');
+    if (!importGrant) return;
+    if (importGrant.permissions.length || importGrant.origins.length) await chrome.permissions.remove(importGrant);
+    await chrome.storage.local.remove('importGrant');
+}
+
+async function publish(job, phase, message = '') {
+    const importStatus = {phase,message,confirmed:job.ids.length,dated:job.dated,pages:job.pages};
+    await chrome.storage.session.set({importStatus});
+    const label = {running:'…',paused:'Ⅱ',failed:'!',error:'!',complete:'✓'}[phase] || '';
+    await chrome.action.setBadgeText({text:label});
+}
+
+async function checkpoint(job) {
+    await chrome.storage.session.set({bookmarkJob:job});
+    await publish(job,'running');
+}
+
+async function runPages(job, signal) {
+    const {client,query} = await loadClient(job.assets, signal, job.query);
+    const seen = new Set(job.ids);
+    const cursors = new Set(job.cursors);
+    while (!signal.aborted) {
+        const {posts,next} = await fetchBookmarkPage({client,query},job.cursor,signal);
+        let added = 0;
+        for (const [id,fields] of posts) {
+            if (signal.aborted) return;
+            if (seen.has(id)) continue;
+            await submit(fields);
+            seen.add(id);
+            job.ids.push(id);
+            if (fields.saved_at) job.dated++;
+            added++;
+            // A retry can re-read the page but skips its confirmed prefix.
+            if (added % 10 === 0) await checkpoint(job);
         }
-        if (job.release) await chrome.permissions.remove(xAccess);
-    } finally {
-        await chrome.storage.session.remove('importTab');
-        closing = undefined;
+        if (signal.aborted) return;
+        job.pages++;
+        if (!next || (next === job.cursor && !posts.size)) return;
+        if (cursors.has(next)) throw new Error('X repeated a page. Retry to check for older bookmarks.');
+        cursors.add(next);
+        job.cursors.push(next);
+        job.cursor = next;
+        await checkpoint(job);
+        await new Promise(resolve=>setTimeout(resolve,1500));
     }
 }
 
-chrome.tabs.onRemoved.addListener(id => { void endImport(id, false); });
-
-async function startImport({tabId, release}) {
-    const alreadyOpen = {error:'An import is already open. Check its X tab.'};
-    if (starting) return alreadyOpen;
-    starting = true;
-    let helper;
+async function runImport(control, start) {
+    let job, failure;
     try {
-        if (await currentImport()) return alreadyOpen;
-        const [frame] = await chrome.scripting.executeScript({target:{tabId}, files:['model.js','read.js']});
-        const source = new URL(frame.result.url);
-        if (!historySender({frameId:0,tab:{id:tabId},url:source.href}) || frame.result.historyTab === 'likes' ||
-            !/^\/i\/(history|bookmarks)(\/\w+)*\/?$/.test(source.pathname)) {
-            throw new Error('Open X Bookmarks and try again.');
+        if (start) {
+            const metadata = await sourceMetadata(start.tabId);
+            job = {...metadata,cursor:null,cursors:[],ids:[],dated:0,pages:0};
+        } else {
+            job = (await chrome.storage.session.get('bookmarkJob')).bookmarkJob;
+            if (!job) throw new Error('Open X Bookmarks and start a new import.');
         }
-        const url = 'https://x.com' + source.pathname + '?savedtrail_sync=' + crypto.randomUUID();
-        // Restrict the response observer to this one navigation, even while
-        // other X tabs are loading. Never register it for the user's own tab.
-        await chrome.scripting.unregisterContentScripts({ids:[dateScript]}).catch(() => {});
-        await chrome.scripting.registerContentScripts([{
-            id:dateScript, matches:[url], js:['bookmark-dates.js'],
-            world:'MAIN', runAt:'document_start', persistAcrossSessions:false
-        }]);
-        helper = await chrome.tabs.create({url,active:false});
-        await chrome.storage.session.set({importTab:{id:helper.id,url,release},lastImport:null});
-        const target = {tabId:helper.id};
-        // X mounts its History tabs after navigation. Wait for Bookmarks to
-        // positively identify itself in this new document before capturing.
-        for (let attempt=0; attempt<60; attempt++) {
-            await new Promise(resolve => setTimeout(resolve, 400));
-            const tab = await chrome.tabs.get(helper.id);
-            if (tab.status !== 'complete') continue;
-            if (tab.url !== url) break;
-            const [result] = await chrome.scripting.executeScript({target,files:['model.js','history.js']});
-            if (result?.result === true) return {started:true};
-        }
-        throw new Error('Could not verify Bookmarks in the background tab. Check your X sign-in and retry.');
+        await chrome.alarms.create(importAlarm,{periodInMinutes:1});
+        await checkpoint(job);
+        if (!control.signal.aborted) await runPages(job,control.signal);
     } catch (error) {
-        if (helper) await endImport(helper.id, true);
-        else if (release) await chrome.permissions.remove(xAccess);
-        return {error:error.message};
+        if (!control.signal.aborted) failure = error.message;
     } finally {
-        await chrome.scripting.unregisterContentScripts({ids:[dateScript]}).catch(() => {});
+        await chrome.alarms.clear(importAlarm);
+        // Release before advertising Resume, so a new grant is tracked.
+        await releaseAccess();
+    }
+    const phase = failure ? (job ? 'failed' : 'error') :
+        control.signal.reason === 'paused' ? 'paused' : control.signal.aborted ? 'stopped' : 'complete';
+    if (job && (phase === 'paused' || phase === 'failed')) {
+        await chrome.storage.session.set({bookmarkJob:job});
+    } else {
+        await chrome.storage.session.remove('bookmarkJob');
+    }
+    await publish(job || {ids:[],dated:0,pages:0},phase,failure);
+}
+
+// Claim the run synchronously, including while loading its checkpoint.
+function launch(start) {
+    const control = new AbortController();
+    running = {control,done:runImport(control,start).finally(()=>{running = null;})};
+}
+
+async function importCommand({action,tabId,grant}) {
+    if (action === 'pause' || action === 'stop') {
+        if (running) {
+            running.control.abort(action === 'pause' ? 'paused' : 'stopped');
+            await running.done;
+        } else {
+            const {bookmarkJob:job} = await chrome.storage.session.get('bookmarkJob');
+            if (job) {
+                if (action === 'stop') await chrome.storage.session.remove('bookmarkJob');
+                await publish(job,action === 'stop' ? 'stopped' : 'paused');
+            }
+            await chrome.alarms.clear(importAlarm);
+            await releaseAccess();
+        }
+        return {ok:true};
+    }
+    if (!['start','resume'].includes(action) || running || starting) {
+        return {error:'An import is already running.'};
+    }
+    starting = true;
+    try {
+        await chrome.storage.local.set({importGrant:grant});
+        launch(action === 'start' ? {tabId} : null);
+        return {ok:true};
+    } finally {
         starting = false;
     }
 }
 
-async function inImportTab(sender, func, args = []) {
-    const job = await currentImport();
-    if (!job || job.id !== sender.tab.id || closing === job.id ||
-        job.url !== sender.url || (sender.tab.url && job.url !== sender.tab.url)) {
-        throw new Error('Import ended. Start a new import from X Bookmarks.');
-    }
-    const [frame] = await chrome.scripting.executeScript({
-        target:{tabId:job.id,documentIds:[sender.documentId]},world:'MAIN',
-        func,args
-    });
-    return frame?.result;
-}
+chrome.alarms.onAlarm.addListener(async alarm=>{
+    if (alarm.name !== importAlarm || running) return;
+    const {bookmarkJob,importStatus} = await chrome.storage.session.get(['bookmarkJob','importStatus']);
+    if (running || starting) return;
+    if (bookmarkJob && importStatus?.phase === 'running') launch(null);
+    else await chrome.alarms.clear(importAlarm);
+});
 
-async function addBookmarkDates(sender, items) {
-    const ids = items.map(item => item.url.split('/').pop());
-    const dates = await inImportTab(sender, keys => {
-        window.savedTrailRendered?.(keys);
-        return keys.map(id => window.savedTrailBookmarkDates?.get(id));
-    }, [ids]);
-    for (const [i, item] of items.entries()) {
-        const ms = dates?.[i];
-        if (Number.isSafeInteger(ms) && ms >= Date.UTC(2018, 1, 28) && ms <= Date.now()) {
-            item.saved_at = new Date(ms).toISOString();
-        }
-    }
+// A browser restart clears session storage, but optional host grants persist.
+async function resetImport() {
+    if (running || starting) return;
+    await chrome.alarms.clear(importAlarm);
+    await releaseAccess();
 }
+chrome.runtime.onStartup.addListener(resetImport);
+chrome.runtime.onInstalled.addListener(resetImport);

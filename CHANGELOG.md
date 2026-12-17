@@ -1,5 +1,7 @@
 # Changelog
 
+- Run X bookmark backfills in the Chrome service worker with no extra tab or scrolling. Check progress, pause, resume or stop from the popup.
+
 - Recover stalled X imports using bookmark pagination. Show progress in the popup and offer retry when the end of the feed is uncertain.
 
 - Run X bookmark backfills in a temporary inactive tab. Estimate save dates from bookmark ordering when available and keep the earliest date on repeat imports.

@@ -8,27 +8,24 @@ developer account, API key or X password required.
 - On an HTTP(S) page click SavedTrail or use Alt+Shift+S (Option+Shift+S on Mac) to save immediately. Remap at `chrome://extensions/shortcuts`. Highlight a passage
   first to include it as context. Chrome restricts injection on some sites.
 - On a single X post the extension prefers the matching post over replies.
-- On [X History → Bookmarks](https://x.com/i/history) or an older X bookmarks
-  page, clear your selection and click **Start background import**. Allow X
-  access when Chrome asks. SavedTrail starts at the top in a separate,
-  inactive X tab. Your current tab stays still and can be closed after startup.
-  Keep Chrome and the temporary tab open. Chrome may slow or freeze inactive tabs.
-- To check progress, reopen the extension on Bookmarks. Click **View import**
-  to open the controls. Scrolling pauses while you look at the temporary tab.
-  Switch away to continue.
-  Use **Pause** to keep it paused, **Finish** to stop after pending writes,
-  or **Retry** after a failed save. Closing the temporary tab cancels the import.
-  Changing feeds also stops it. SavedTrail must recognize Bookmarks in History
-  before it will import anything.
-- When scrolling stalls, SavedTrail checks the bookmark pages X has loaded.
-  If X provides a next-page cursor on a supported GET request, the temporary
-  tab uses it to fetch older bookmarks. Each batch must be confirmed before
-  another page is requested. Once X indicates the end and all writes succeed,
-  the tab closes. Reopen SavedTrail to see the confirmed count (including
-  existing links) and how many dates it found.
-- If X stops responding or the end is unclear after 90 seconds of active
-  checks, the import pauses. Choose **View import** and **Retry**, then switch
-  away. Wait before retrying a rate limit. A new run can safely revisit links.
+- To backfill all bookmarks, sign in to X, open
+  [History → Bookmarks](https://x.com/i/history) and clear any text selection.
+  Click SavedTrail, choose **Start background import** and approve temporary
+  access. Once the popup shows **Importing X bookmarks**, you can close the
+  page and popup. The extension service worker fetches the bookmark timeline
+  directly. It never opens a helper tab or scrolls a page. Keep Chrome running
+  and stay signed in to the same X and SavedTrail accounts.
+- Open SavedTrail from any tab to check progress, **Pause**, **Resume** or
+  **Stop**. If the import is interrupted, fix the sign-in or connection issue
+  and resume. Wait before retrying a rate limit. Stop discards the checkpoint
+  and keeps saved bookmarks. Use **Save this page** for an ordinary capture
+  while the progress panel is open.
+- Progress counts confirmed links, including existing library entries. Each
+  page must finish saving before the worker requests the next. If Chrome
+  suspends the worker, a periodic alarm can resume from its last checkpoint.
+  Restarting Chrome or reloading the extension clears the checkpoint. Repeating
+  a backfill is safe for existing URLs. X can change its web client. If the
+  extension cannot identify the feed, stop and reload History before retrying.
 - SavedTrail saves links and up to 10,000 characters of post text
   as **Imported content**, separate from your editable context. Missing posts,
   collapsed text, media files, replies and folder structure may be absent.
@@ -45,12 +42,19 @@ developer account, API key or X password required.
   before closing if you need confirmation. New links appear under Manual.
   If prompted to sign in, return to the original page and try again.
 
-The toolbar action grants access to the current tab. Background imports
-also request optional access to x.com. SavedTrail releases access it requested
-when the import ends. Only the temporary page reads X’s bookmark responses
-and follows pagination for that feed. X request headers and cursors stay in
-that page. The worker keeps tab details and the
-last result counts in session memory. No cookies API or third-party analytics.
+The toolbar action grants access to the current tab. A full backfill also
+requests optional access to x.com, api.x.com, abs.twimg.com and the Chrome
+cookies API. Chrome scopes cookie access to permitted hosts. The worker only
+requests X’s `ct0` anti-CSRF cookie and uses it only on X bookmark requests.
+Chrome supplies the signed-in session. The worker reads the public X web
+client files as text to identify the bookmark query. No remote code is run.
+Only bookmark fields go to SavedTrail. No credentials are stored or logged.
+
+Bookmark IDs, pagination cursors, public script URLs and progress stay in
+extension session memory. The worker stores the list of newly granted
+permissions locally so it can relinquish them on pause, failure, completion,
+cancellation or the next browser startup. Previously granted permissions
+are left alone.
 
 The extension uses ongoing permission on savedtrail.com to submit to
 `/library/capture` or `/library/capture/content`. Deploy migration 0025 and
