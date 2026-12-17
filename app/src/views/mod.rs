@@ -30,7 +30,7 @@ pub const HOME_TITLE: &str = "Find your saved links";
 pub const SITE_DESCRIPTION: &str =
     "Search your bookmarks and GitHub stars in one private library, from your browser or your AI agent.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
-const OG_IMAGE_ALT: &str = "Ship your SaaS in Rust.";
+const OG_IMAGE_ALT: &str = HOME_TITLE;
 
 /// `08 Oct 2026`, for account and key listings.
 pub fn short_date(t: time::OffsetDateTime) -> String {
@@ -109,6 +109,7 @@ pub fn layout_with_metadata(
                     link rel="alternate" type="application/rss+xml" title={ (SITE_NAME) " Blog" } href="/blog/rss.xml";
                 }
                 link rel="icon" href=(state.asset_url("favicon.svg")) type="image/svg+xml";
+                link rel="apple-touch-icon" href=(state.asset_url("mediakit/apple-touch-icon.png"));
                 link rel="stylesheet" href=(state.asset_url("style.css"));
                 // Apply the saved theme before first paint to avoid a flash.
                 script { (PreEscaped(THEME_BOOT)) }
@@ -133,6 +134,7 @@ pub fn layout_with_metadata(
                             }
                             a class="muted" href="/about" { "About" }
                             a class="muted" href="/contact" { "Contact" }
+                            a class="muted" href=(state.asset_url("savedtrail-mediakit.zip")) download="savedtrail-mediakit.zip" { "Media kit" }
                             a class="muted" href="/terms" { "Terms" }
                             a class="muted" href="/privacy" { "Privacy" }
                             a class="muted" href="/healthz" { "Status" }
@@ -199,7 +201,7 @@ fn navbar(state: &AppState, page: &Page<'_>) -> Markup {
     html! {
         header class=(if page.user.is_some() { "site-header nav-account" } else { "site-header" }) {
             div class="container header-inner" {
-                a class="brand" href="/" { (logo()) span { (SITE_NAME) } }
+                a class="brand" href="/" { img class="brand-icon" src=(state.asset_url("favicon.svg")) alt=""; span { (SITE_NAME) } }
                 @if page.user.is_some() {
                     nav class="primary-nav" aria-label="Main navigation" {
                         a class="nav-item" href="/dashboard" aria-current=[dashboard_active.then_some("page")] { "Dashboard" }
@@ -252,13 +254,6 @@ fn account_actions(_: &AppState, _: &Page<'_>) -> Markup {
     html! {}
 }
 
-pub fn logo() -> Markup {
-    html! { svg class="icon brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" {
-        path d="M3 17h18l-2 4H5l-2-4z" {}
-        path d="M5 17V9l7-5 7 5v8" {}
-        path d="M12 4v13" {}
-    } }
-}
 pub fn sun_icon() -> Markup {
     html! { svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" { circle cx="12" cy="12" r="4" {} path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" {} } }
 }

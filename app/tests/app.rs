@@ -123,6 +123,12 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
     assert!(home.contains("name=\"twitter:card\" content=\"summary_large_image\""));
     let image = home.split("property=\"og:image\" content=\"").nth(1).unwrap().split('"').next().unwrap();
     assert!(image.starts_with("http://test.local/og/index.png?v="));
+    assert!(home.contains("mediakit/apple-touch-icon.png?v="));
+    assert!(home.contains("savedtrail-mediakit.zip?v="));
+    let (status, headers, body) = send(&app, get("/assets/savedtrail-mediakit.zip", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
+    assert!(body.starts_with("PK"));
     let (status, headers, _) = send(&app, get(image.trim_start_matches("http://test.local"), None)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_TYPE], "image/png");
