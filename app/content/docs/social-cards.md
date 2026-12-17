@@ -9,7 +9,7 @@ order = 8
 ## What ships
 
 Every public page has a title, description, canonical URL, Open Graph metadata
-and a large X (Twitter) card. The homepage, legal pages, blog posts and docs each
+and a large X (Twitter) card. The homepage uses the media kit artwork. Legal pages, blog posts and docs each
 get a generated 1200×630 PNG with your project name and page title. Homepage and
 legal cards work even with the blog and docs features disabled.
 
@@ -39,7 +39,7 @@ The regression test follows every sitemap URL and checks the metadata and image.
 
 To use custom artwork for a page, return your embedded image and alt text from
 `views::og_image` before the generated-card lookup. Use a 1200×630 PNG. The
-existing `app/og-image/og.html` and `render.sh` provide an editable starting point;
+existing `app/og-image/kit.cjs` and `render.sh` provide an editable starting point;
 `app/assets/og-image.png` remains the fallback for pages without a generated card.
 
 ## Check a preview

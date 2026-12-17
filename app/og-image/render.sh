@@ -1,8 +1,7 @@
-#!/usr/bin/env sh
-# Render og.html to app/assets/og-image.png (1200x630) with headless Chrome.
-# Fonts load from Google Fonts, so run it online. Set CHROME to your Chrome or Chromium binary if needed.
+#!/bin/sh
 set -eu
-here=$(cd "$(dirname "$0")" && pwd)
-chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
-"$chrome" --headless=new --disable-gpu --hide-scrollbars --window-size=1200,630 \
-  --virtual-time-budget=4000 --screenshot="$here/../assets/og-image.png" "file://$here/og.html"
+cd "$(dirname "$0")/../.."
+# Optional export dependencies only. Install outside the source tree.
+deps=$(mktemp -d)
+npm install --prefix "$deps" --no-fund --no-audit sharp@0.34.5 fontkit@2.0.4 fflate@0.8.2
+NODE_PATH="$deps/node_modules" node app/og-image/kit.cjs

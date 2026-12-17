@@ -51,7 +51,7 @@ app/                 The product. Edit freely.
                        Third-party services are listed per enabled feature; keep that in sync.
   src/assets.rs        embedded /assets/* with immutable caching
   assets/              style.css, favicon.svg, og-image.png (embedded, content-hashed URLs)
-  og-image/            og.html source and render.sh for assets/og-image.png, the link-preview image
+  og-image/            kit.cjs source and render.sh for assets/og-image.png, the link-preview image
   tests/app.rs         end-to-end tests through the router, real Postgres
 crates/core/         Config, Pool (applies the app's migrator), AppError, middleware, tracing, bounded CPU work,
                      jobs (durable Postgres queue: enqueue API, worker, operator queries),
@@ -85,7 +85,7 @@ rewriting it:
 
 Keep exactly one `h1` (the hero); every other screen title is an `h2`. When the
 headline changes, update `HOME_TITLE` and `SITE_DESCRIPTION` in `views/mod.rs`
-to match; the generated homepage card updates automatically.
+to match; regenerate the homepage card with sh app/og-image/render.sh.
 
 ## Hosting
 

@@ -6,9 +6,9 @@
   --fg-muted: #78716c;
   --border: #e7e5e4;
   --border-strong: #d6d3d1;
-  --accent: #b7410e;
+  --accent: #08634e;
   --accent-fg: #ffffff;
-  --accent-soft: #fdf1ea;
+  --accent-soft: #e7f7e9;
   --card: #ffffff;
   --shadow: 0 1px 2px rgba(0,0,0,.04);
   --radius: 12px;
@@ -17,16 +17,16 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0c0a09;
-  --bg-soft: #141211;
-  --fg: #f5f5f4;
-  --fg-muted: #a8a29e;
-  --border: #292524;
-  --border-strong: #3f3a37;
-  --accent: #e8794a;
-  --accent-fg: #0c0a09;
-  --accent-soft: #2a1a12;
-  --card: #141211;
+  --bg: #071f1d;
+  --bg-soft: #0d2b28;
+  --fg: #f6f9ea;
+  --fg-muted: #bad3c8;
+  --border: #26453e;
+  --border-strong: #43675b;
+  --accent: #cafa78;
+  --accent-fg: #071f1d;
+  --accent-soft: #234637;
+  --card: #0d2b28;
   --shadow: none;
   color-scheme: dark;
 }
@@ -63,9 +63,9 @@ code { font-family: var(--mono); font-size: 13px; }
 /* Header */
 .site-header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
 .header-inner { display: flex; align-items: center; gap: 24px; height: 56px; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.brand { letter-spacing: -.035em; display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 18px; }
 .brand:hover { text-decoration: none; }
-.brand-icon { width: 20px; height: 20px; color: var(--accent); }
+.brand-icon { width: 28px; height: 28px; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .header-actions form { display: contents; }
 
@@ -125,7 +125,7 @@ code { font-family: var(--mono); font-size: 13px; }
 
 /* Blog */
 .nav-link { font-size: 14px; font-weight: 500; }
-.footer-inner nav { display: flex; gap: 20px; }
+.footer-inner nav { display: flex; flex-wrap: wrap; gap: 10px 20px; }
 .blog { max-width: 720px; margin: 0 auto; }
 .blog-heading { margin-bottom: 40px; }
 .blog-heading h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
