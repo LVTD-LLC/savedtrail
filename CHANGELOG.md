@@ -1,5 +1,7 @@
 # Changelog
 
+- Import and search GitHub project websites, primary languages and SPDX licenses in Library, REST and MCP. Reprocess connected GitHub feeds without duplicating links.
+
 - Preserve Raindrop tags, nested collection paths and notes alongside GitHub topics and descriptions. Add editable private context and search across sources in Library, REST and MCP.
 
 - GitHub signup now imports public stars automatically. Existing users can connect and disconnect stars independently of sign-in from Integrations.

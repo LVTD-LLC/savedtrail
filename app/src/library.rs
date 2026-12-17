@@ -25,6 +25,9 @@ pub struct Origin {
     /// Each entry is a full path, from the root to the leaf.
     pub collections: Vec<String>,
     pub note: String,
+    pub homepage: Option<String>,
+    pub language: Option<String>,
+    pub license: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -99,6 +102,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
         SELECT title, url, source, saved_at, context,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'source',o.source,'saved_at',o.saved_at,'tags',o.tags,
+            'homepage',o.homepage,'language',o.language,'license',o.license,
             'collections',o.collections,'note',o.note) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i
@@ -110,7 +114,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
             WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
-              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,
+              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.homepage,o.language,o.license,
                   array_to_string(o.tags,' '),array_to_string(o.collections,' '))),lower(term)) > 0
             )
           )
@@ -234,7 +238,7 @@ pub async fn page(
             }
             form class="lookup" role="search" method="get" action="/library" {
                 svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" { circle cx="10" cy="10" r="7" {} path d="m15 15 6 6" {} }
-                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, tags, collections or context" value=(query.q) maxlength="1024";
+                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, tags, languages or context" value=(query.q) maxlength="1024";
                 @if !query.source.is_empty(){input type="hidden" name="source" value=(query.source);}
                 @if !query.q.is_empty(){a href=(Search::default().link(&query.source,1)) aria-label="Clear search" { "×" }}
                 button type="submit" { "Search" }
@@ -282,12 +286,15 @@ pub async fn page(
                                 @if !item.context.is_empty() { (item.context) }
                                 @else { "Context" }
                                 @for origin in item.origins.iter() {
+                                    @if let Some(language) = &origin.language { " · " (language) }
+                                    @if let Some(license) = &origin.license { " · " (license) }
                                     @for path in &origin.collections { " · " (path) }
                                     @for tag in &origin.tags { " #" (tag) }
                                 }
                             }
                             @for origin in item.origins.iter() {
                                 p { (origin.source) " · " (origin.saved_at) }
+                                @if let Some(site) = &origin.homepage { p { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } } }
                                 @if !origin.note.is_empty() { p class="origin-note" { (origin.note) } }
                             }
                             form class="form" method="post" action="/library/context" {

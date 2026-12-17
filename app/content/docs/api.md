@@ -22,6 +22,8 @@ The response is a JSON array, newest first. Each item includes `title`, `url`, `
 - **limit** — 1 to 100. Defaults to 100.
 - **page** — Starts at 1. If the response includes `X-Next-Page`, use that number with the same filters and limit.
 
+GitHub entries in `origins` include the description in `note`, topics in `tags`, and optional `homepage`, `language`, and `license` (SPDX) fields. Search across them with `q`, for example `q=rust+mit+cli`.
+
 ## Authentication
 
 `GET /api/v1/me` tells you which account a token belongs to. Browser sessions are not API credentials. A missing, invalid or revoked token returns 401. Revoke unused keys in [Settings](/settings#api-keys).
