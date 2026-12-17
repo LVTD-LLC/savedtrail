@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(21), "expected migrations 0001..0021");
+    assert_eq!(latest, Some(22), "expected migrations 0001..0022");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1775,6 +1775,9 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note)
         VALUES ($1,'https://example.com/','Raindrop','12','2024-01-03T00:00:00Z','{Rust}','{Work / Research}','Meetup notes')", user.id)
         .execute(&pool).await.unwrap();
+    sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license)
+        VALUES ($1,'https://example.com/','GitHub','13','2023-02-01T00:00:00Z','{geo}','{}','Offline atlas','https://maps.example.org/','C++','MIT')", user.id)
+        .execute(&pool).await.unwrap();
     let edit = "url=https://example.com/&context=After+the+talk";
     let (status, _, _) = send(&app, form("/library/context", edit, Some(&other_cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
@@ -1789,12 +1792,23 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(items[0]["origins"][0]["collections"][0], "Work / Research");
     let (_, _, page) = send(&app, get("/library?q=research", Some(&cookie))).await;
     assert!(page.contains("Meetup notes") && page.contains("#Rust"));
-    let found =
-        call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":"example"}})))
-            .await;
+    let query = "/library?q=maps.example.org+c%2B%2B+mit+geo+atlas";
+    let (_, _, page) = send(&app, get(query, Some(&cookie))).await;
+    assert!(page.contains("href=\"https://maps.example.org/\"") && page.contains("C++"));
+    assert!(!send(&app, get(query, Some(&other_cookie))).await.2.contains("Offline atlas"));
+    assert_eq!(items[0]["origins"][1]["license"], "MIT");
+    let found = call(
+        &app,
+        rpc(
+            "tools/call",
+            serde_json::json!({"name":"search_saved_items","arguments":{"q":"maps.example.org C++ MIT"}}),
+        ),
+    )
+    .await;
     assert_eq!(found["result"]["structuredContent"]["items"], items);
     let text = found["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("https://example.com") && !text.contains("Theirs"));
+    assert!(text.contains("maps.example.org") && text.contains("C++") && text.contains("MIT"));
     assert!(text.contains("conference-Mine") && text.contains("Meetup notes"));
     let (status, _, _) = send(&app, form("/library/context", edit, Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);

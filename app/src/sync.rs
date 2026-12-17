@@ -93,6 +93,29 @@ struct Directory {
     folders: std::collections::HashMap<i64, (String, Option<i64>)>,
 }
 
+fn web_link(raw: &str) -> Option<reqwest::Url> {
+    let link = reqwest::Url::parse(raw).ok()?;
+    (matches!(link.scheme(), "https" | "http")
+        && link.host().is_some()
+        && link.as_str().len() <= 1800
+        && link.username().is_empty()
+        && link.password().is_none())
+    .then_some(link)
+}
+
+fn homepage(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let url = web_link(raw).or_else(|| {
+        // GitHub also accepts bare domains. Do not reinterpret other schemes.
+        let host = raw.split(['/', '?', '#']).next()?;
+        if !host.contains('.') || host.contains([':', '@']) {
+            return None;
+        }
+        web_link(&format!("https://{raw}"))
+    })?;
+    Some(url.into())
+}
+
 fn clean(s: &str) -> String {
     s.replace('\0', "").trim().to_owned()
 }
@@ -270,15 +293,7 @@ impl Task {
             if marker.is_some() && self.checkpoint == marker {
                 complete = true;
             }
-            let Ok(link) = reqwest::Url::parse(raw) else { continue };
-            if !matches!(link.scheme(), "https" | "http")
-                || link.host().is_none()
-                || link.as_str().len() > 1800
-                || !link.username().is_empty()
-                || link.password().is_some()
-            {
-                continue;
-            }
+            let Some(link) = web_link(raw) else { continue };
             let title: String = item[title]
                 .as_str()
                 .filter(|v| !v.trim().is_empty())
@@ -301,12 +316,23 @@ impl Task {
                 .collect();
             let collections: Vec<_> = item["collection_path"].as_str().map(clean).into_iter().collect();
             let note = clean(item[if github { "description" } else { "note" }].as_str().unwrap_or_default());
+            let (site, language, license) = if github {
+                let field = |v: &Value| v.as_str().map(clean).filter(|s| !s.is_empty());
+                (
+                    item["homepage"].as_str().and_then(homepage),
+                    field(&item["language"]),
+                    field(&item["license"]["spdx_id"]).filter(|s| s != "NOASSERTION"),
+                )
+            } else {
+                (None, None, None)
+            };
             sqlx::query!(
-                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note)
-                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8)
+                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license)
+                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10,$11)
                 ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET
                 saved_at=COALESCE($5,save_origins.saved_at),tags=excluded.tags,
-                collections=excluded.collections,note=excluded.note",
+                collections=excluded.collections,note=excluded.note,
+                homepage=excluded.homepage,language=excluded.language,license=excluded.license",
                 self.user_id,
                 link.as_str(),
                 self.source,
@@ -314,7 +340,7 @@ impl Task {
                 saved,
                 &tags,
                 &collections,
-                note
+                note,site,language,license
             )
             .execute(&mut *tx)
             .await?;
@@ -396,6 +422,16 @@ mod tests {
         claim(pool).await.unwrap().unwrap()
     }
 
+    #[test]
+    fn project_sites_are_web_links_only() {
+        assert_eq!(homepage("docs.example.org/start").as_deref(), Some("https://docs.example.org/start"));
+        for bad in
+            ["", "javascript:alert(1)", "https://user:pass@example.org", "file:///etc/passwd", "data:text/plain,x"]
+        {
+            assert!(homepage(bad).is_none());
+        }
+    }
+
     fn star(id: i64) -> Value {
         json!({"starred_at":"2026-01-03T00:00:00Z","repo":{"id":id,"full_name":format!("example/{id}"),"html_url":format!("https://github.com/example/{id}")}})
     }
@@ -433,7 +469,31 @@ mod tests {
         due(&pool).await;
         let retry = next(&pool).await;
         assert_eq!(retry.page_no, 2);
-        retry.store(&pool, &[star(1), star(0)]).await.unwrap();
+        let mut repo = star(0);
+        repo["repo"]["homepage"] = json!("https://tool.example.org");
+        repo["repo"]["language"] = json!("TypeScript");
+        repo["repo"]["license"] = json!({"spdx_id":"Apache-2.0"});
+        repo["repo"]["description"] = json!("Run offline");
+        repo["repo"]["topics"] = json!(["cli"]);
+        let mut unsafe_repo = star(1);
+        unsafe_repo["repo"]["homepage"] = json!("javascript:alert(1)");
+        retry.store(&pool, &[unsafe_repo, repo]).await.unwrap();
+        let data = sqlx::query!("SELECT homepage,language,license,note,tags FROM save_origins WHERE external_id='0'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(data.homepage.as_deref(), Some("https://tool.example.org/"));
+        assert_eq!(data.language.as_deref(), Some("TypeScript"));
+        assert_eq!(data.license.as_deref(), Some("Apache-2.0"));
+        assert_eq!(data.note, "Run offline");
+        assert_eq!(data.tags, ["cli"]);
+        assert_eq!(
+            sqlx::query_scalar!("SELECT count(*) FROM save_origins WHERE homepage IS NOT NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            Some(1)
+        );
         assert_eq!(count(&pool).await, 101);
         assert!(claim(&pool).await.unwrap().is_none());
         let row = sqlx::query!("SELECT last_success, due_at, added FROM source_syncs").fetch_one(&pool).await.unwrap();

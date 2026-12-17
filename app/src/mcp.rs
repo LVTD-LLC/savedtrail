@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, source, date, tags, collections, project websites, programming languages, licenses, notes or context, in any order. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","manual"]},
@@ -132,6 +132,13 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                         origin.tags.join(", "),
                         origin.note
                     );
+                    for (label, value) in
+                        [("Website", &origin.homepage), ("Language", &origin.language), ("License", &origin.license)]
+                    {
+                        if let Some(value) = value {
+                            let _ = write!(text, "\n{label}: {value}");
+                        }
+                    }
                 }
             }
             if let Some(page) = result.next_page {
