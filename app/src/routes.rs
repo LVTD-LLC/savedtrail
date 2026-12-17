@@ -90,6 +90,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/integrations/youtube/callback", get(crate::youtube::callback))
         .route("/integrations/raindrop/disconnect", post(crate::raindrop::disconnect))
         .route("/integrations/youtube/disconnect", post(crate::youtube::disconnect))
+        .route("/library/transcript", post(crate::transcript::save))
         .route("/library/context", post(crate::library::annotate))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))
