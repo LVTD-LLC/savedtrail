@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE save_origins SET content=$4,readme_due=now()+interval '30 days'\n            WHERE user_id=$1 AND url=$2 AND source='GitHub' AND external_id=$3\n            AND EXISTS (SELECT FROM source_syncs WHERE user_id=$1 AND source='GitHub')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ea81cc971ba438336eebf079a4b22d4e025953b8f2cc645ad8e23bcab52c6ce"
+}

@@ -8,6 +8,26 @@ use std::time::Duration;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
+pub async fn refresh_raindrop(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Redirect, AppError> {
+    // Do not interrupt a running import or bypass a provider backoff.
+    let queued = sqlx::query!(
+        "UPDATE source_syncs SET checkpoint=NULL,pending_head=NULL,due_at=now()
+        WHERE user_id=$1 AND source='Raindrop' AND page_no=1 AND lease IS NULL AND failure IS NULL
+          AND checkpoint IS NOT NULL AND last_success < now()-interval '5 minutes'",
+        user.id
+    )
+    .execute(&state.pool)
+    .await?;
+    Ok(Redirect::to(if queued.rows_affected() == 1 {
+        "/integrations?raindrop=queued"
+    } else {
+        "/integrations?raindrop=busy"
+    }))
+}
+
 pub async fn disconnect_github(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
@@ -305,8 +325,25 @@ impl Task {
                 .take(500)
                 .collect();
             let saved = date.as_str().and_then(|v| OffsetDateTime::parse(v, &Rfc3339).ok());
-            let inserted=sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,saved_at) VALUES ($1,$2,$3,$4,COALESCE($5,now())) ON CONFLICT DO NOTHING",
-                self.user_id,link.as_str(),title,self.source,saved).execute(&mut *tx).await?;
+            let context: String = if self.source == "Raindrop" {
+                clean(item["note"].as_str().unwrap_or_default()).chars().take(4000).collect()
+            } else {
+                String::new()
+            };
+            let inserted=sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,saved_at,context) VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6) ON CONFLICT DO NOTHING",
+                self.user_id,link.as_str(),title,self.source,saved,context).execute(&mut *tx).await?;
+            // A full refresh also enriches previously imported Raindrops.
+            // Daily incremental syncs must not resurrect cleared annotations.
+            if inserted.rows_affected() == 0 && self.checkpoint.is_none() && !context.is_empty() {
+                sqlx::query!(
+                    "UPDATE saved_items SET context=$3 WHERE user_id=$1 AND url=$2 AND context=''",
+                    self.user_id,
+                    link.as_str(),
+                    context
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
             if self.source == "YouTube" {
                 sqlx::query!(
                     "INSERT INTO youtube_transcripts(user_id,url,public_video) VALUES ($1,$2,$3)
@@ -334,7 +371,7 @@ impl Task {
                 .as_str()
                 .map(clean)
                 .unwrap_or_else(|| item[id].as_i64().map(|n| n.to_string()).unwrap_or_default());
-            let tags: Vec<_> = item[if github { "topics" } else { "tags" }]
+            let mut tags: Vec<_> = item[if github { "topics" } else { "tags" }]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -343,6 +380,12 @@ impl Task {
                 .filter(|s| !s.is_empty())
                 .collect();
             let collections: Vec<_> = item["collection_path"].as_str().map(clean).into_iter().collect();
+            for name in collections.iter().flat_map(|path| path.split(" / ")) {
+                if !name.is_empty() && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(name)) {
+                    tags.push(name.to_owned());
+                }
+            }
+            let description = clean(item["excerpt"].as_str().unwrap_or_default());
             let note = clean(item[if github { "description" } else { "note" }].as_str().unwrap_or_default());
             let (site, language, license) = if github {
                 let field = |v: &Value| v.as_str().map(clean).filter(|s| !s.is_empty());
@@ -355,11 +398,12 @@ impl Task {
                 (None, None, None)
             };
             sqlx::query!(
-                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license)
-                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10,$11)
+                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license,content)
+                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10,$11,$12)
                 ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET
                 saved_at=COALESCE($5,save_origins.saved_at),tags=excluded.tags,
                 collections=excluded.collections,note=excluded.note,refreshed_at=now(),
+                content=CASE WHEN excluded.source='Raindrop' THEN excluded.content ELSE save_origins.content END,
                 homepage=excluded.homepage,language=excluded.language,license=excluded.license",
                 self.user_id,
                 link.as_str(),
@@ -368,7 +412,7 @@ impl Task {
                 saved,
                 &tags,
                 &collections,
-                note,site,language,license
+                note,site,language,license,description
             )
             .execute(&mut *tx)
             .await?;
@@ -428,6 +472,70 @@ async fn step(state: &SharedState, client: &reqwest::Client, directory: &mut Dir
     Ok(true)
 }
 
+// Only GitHub repository coordinates may reach the fixed raw host. Never
+// forward OAuth credentials or follow redirects to a repository-controlled URL.
+fn readme_url(url: &str) -> Option<String> {
+    let (owner, repo) = url.strip_prefix("https://github.com/")?.trim_end_matches('/').split_once('/')?;
+    for part in [owner, repo] {
+        if matches!(part, "" | "." | "..") || !part.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
+            return None;
+        }
+    }
+    Some(format!("https://raw.githubusercontent.com/{owner}/{repo}/HEAD/README.md"))
+}
+
+async fn readme(request: reqwest::RequestBuilder) -> Option<String> {
+    let mut response = request.timeout(Duration::from_secs(8)).send().await.ok()?;
+    if response.status() == 404 {
+        return Some(String::new());
+    }
+    if response.status() != 200 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > 256 * 1024 {
+            return Some(String::new());
+        }
+        bytes.extend(chunk);
+    }
+    Some(clean(std::str::from_utf8(&bytes).ok()?))
+}
+
+async fn enrich(
+    pool: &sqlx::PgPool,
+    request: impl FnOnce(String) -> reqwest::RequestBuilder,
+) -> Result<bool, sqlx::Error> {
+    // Lease one origin without holding a transaction over the network.
+    let Some(row) = sqlx::query!(
+        "UPDATE save_origins SET readme_due=now()+interval '6 hours'
+        WHERE ctid=(SELECT o.ctid FROM save_origins o JOIN source_syncs s USING(user_id,source)
+          WHERE o.source='GitHub' AND o.readme_due<=now()
+          ORDER BY o.readme_due LIMIT 1 FOR UPDATE OF o SKIP LOCKED)
+        RETURNING user_id,url,external_id"
+    )
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let Some(url) = readme_url(&row.url) else { return Ok(true) };
+    if let Some(body) = readme(request(url)).await {
+        sqlx::query!(
+            "UPDATE save_origins SET content=$4,readme_due=now()+interval '30 days'
+            WHERE user_id=$1 AND url=$2 AND source='GitHub' AND external_id=$3
+            AND EXISTS (SELECT FROM source_syncs WHERE user_id=$1 AND source='GitHub')",
+            row.user_id,
+            row.url,
+            row.external_id,
+            body
+        )
+        .execute(pool)
+        .await?;
+    }
+    Ok(true)
+}
+
 pub async fn run(state: SharedState) {
     let client = reqwest::Client::builder()
         .user_agent("SavedTrail bookmark importer")
@@ -450,7 +558,14 @@ pub async fn run(state: SharedState) {
         }
         let pause = match step(&state, &client, &mut directory).await {
             Ok(true) => 2,
-            Ok(false) => 10,
+            Ok(false) => match enrich(&state.pool, |url| client.get(url)).await {
+                Ok(true) => 2,
+                Ok(false) => 10,
+                Err(_) => {
+                    tracing::error!("README queue database failure");
+                    30
+                }
+            },
             Err(_) => {
                 tracing::error!("Bookmark sync database failure");
                 30
@@ -481,6 +596,65 @@ mod tests {
     }
     async fn next(pool: &sqlx::PgPool) -> Task {
         claim(pool).await.unwrap().unwrap()
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn readme_is_enriched_once_and_searchable(pool: sqlx::PgPool) {
+        let user = owner(&pool).await;
+        sqlx::query!("INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub','octocat')", user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        next(&pool).await.store(&pool, &[star(12)]).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock = axum::Router::new().route("/", axum::routing::get(|| async { "# Searchable narwhal" }));
+        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+        assert!(
+            enrich(&pool, |url| {
+                assert_eq!(url, "https://raw.githubusercontent.com/example/12/HEAD/README.md");
+                reqwest::Client::new().get(format!("http://{addr}/"))
+            })
+            .await
+            .unwrap()
+        );
+        server.abort();
+        assert!(!enrich(&pool, |_| panic!("already fetched")).await.unwrap());
+        assert_eq!(
+            sqlx::query_scalar!("SELECT content FROM save_origins WHERE source='GitHub'")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            "# Searchable narwhal"
+        );
+        let (state, _) = crate::build(
+            app_core::Config {
+                bind_addr: "127.0.0.1:0".into(),
+                site_url: "http://localhost:3000".into(),
+                database_url: String::new(),
+                session_ttl_days: 30,
+            },
+            pool,
+        );
+        let query = crate::library::Search { q: "narwhal".into(), ..Default::default() };
+        let result = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
+        assert_eq!(result.items[0].content, "# Searchable narwhal");
+    }
+
+    #[test]
+    fn readme_coordinates_are_restricted() {
+        assert_eq!(
+            readme_url("https://github.com/org/project").unwrap(),
+            "https://raw.githubusercontent.com/org/project/HEAD/README.md"
+        );
+        for bad in [
+            "https://github.com.evil/org/project",
+            "https://github.com/org/..",
+            "https://github.com/org/x?url=y",
+            "https://github.com/org/x/y",
+        ] {
+            assert!(readme_url(bad).is_none());
+        }
     }
 
     #[test]
@@ -579,23 +753,24 @@ mod tests {
             .unwrap();
         let mut directory = Directory::default();
         directory.extend(vec![json!({"_id":5,"title":"Reading"}), json!({"_id":6,"title":"Rust","parent":{"$id":5}})]);
-        let mut row = json!({"_id":7,"link":"https://example.com","collection":{"$id":6},"tags":["async","rust"],"note":"Book club","created":"2025-03-01T10:00:00Z"});
+        let mut row = json!({"_id":7,"link":"https://example.com","collection":{"$id":6},"tags":["async","rust"],"excerpt":"A useful guide","note":"Book club","created":"2025-03-01T10:00:00Z"});
         row["collection_path"] = json!(directory.path(&row));
         for _ in 0..2 {
             due(&pool).await;
             next(&pool).await.store(&pool, std::slice::from_ref(&row)).await.unwrap();
         }
         let origins = sqlx::query!(
-            "SELECT tags,collections,note,title,context FROM save_origins JOIN saved_items USING(user_id,url)"
+            "SELECT tags,collections,note,title,context,save_origins.content FROM save_origins JOIN saved_items USING(user_id,url)"
         )
         .fetch_all(&pool)
         .await
         .unwrap();
         assert_eq!(origins.len(), 1);
         let o = &origins[0];
-        assert_eq!(o.tags, ["async", "rust"]);
+        assert_eq!(o.tags, ["async", "rust", "Reading"]);
         assert_eq!(o.collections, ["Reading / Rust"]);
         assert_eq!(o.note, "Book club");
+        assert_eq!(o.content, "A useful guide");
         assert_eq!(o.context, "From Maya");
         assert_eq!(o.title, "Custom");
     }
@@ -611,9 +786,16 @@ mod tests {
         let req = first.request(&reqwest::Client::new(), "test").build().unwrap();
         assert_eq!(req.headers()["authorization"], "Bearer test");
         assert_eq!(req.url().as_str(), "https://api.raindrop.io/rest/v1/raindrops/0?sort=-created&perpage=50&page=0");
-        let item = |id: i64| json!({"_id":id,"created":"2026-01-02T00:00:00Z","title":"Article","link":format!("https://example.com/{id}")});
+        let item = |id: i64| json!({"_id":id,"created":"2026-01-02T00:00:00Z","title":"Article","note":"For later","link":format!("https://example.com/{id}")});
         let page: Vec<_> = (1..=50).rev().map(item).collect();
         first.store(&pool, &page).await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar!("SELECT context FROM saved_items WHERE source='Raindrop' LIMIT 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            "For later"
+        );
         let second = next(&pool).await;
         assert_eq!(second.page_no, 2);
         second.store(&pool, &[item(0), json!({"link":"javascript:alert(1)"})]).await.unwrap();
@@ -823,6 +1005,7 @@ mod youtube_tests {
             crate::library::Search { q: "saffron Research".into(), source: "youtube".into(), ..Default::default() };
         let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
         assert_eq!(found.items.len(), 1);
+        assert!(found.items[0].content.contains("saffron"));
         let excerpt = found.items[0].transcript_excerpt.as_ref().unwrap();
         assert!(excerpt.contains("saffron") && excerpt.len() <= 360);
         assert!(crate::library::search(&state, Uuid::now_v7(), &query, 10).await.ok().unwrap().items.is_empty());
