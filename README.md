@@ -713,5 +713,8 @@ the saved material itself, `context` for the owner's notes and `save_origins`
 for provider metadata. The Chrome extension submits visible X post text to
 `POST /library/capture/content` (up to 10,000 characters). Re-importing can
 fill missing content without replacing a longer capture or editing notes.
-Older context is left intact. Library and REST search return the full content.
+Both capture endpoints accept an optional RFC 3339 `saved_at`. An earlier
+date corrects a prior import timestamp. The Chrome background import estimates
+this date from X bookmark ordering when available. New items without a date
+use the import time. Older context is left intact. Library and REST search return the full content.
 MCP searches the full text and returns a preview of up to 500 characters.

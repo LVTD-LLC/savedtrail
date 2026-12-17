@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(25), "expected migrations 0001..0025");
+    assert_eq!(latest, Some(26), "expected migrations 0001..0026");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1837,6 +1837,17 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(one["result"]["structuredContent"]["items"], first);
     assert_eq!(one["result"]["structuredContent"]["next_page"], 2);
 
+    let post = "title=Post&url=https://x.com/anne/status/123&content=Example&saved_at=2023-02-01T12:34:56Z";
+    assert_eq!(send(&app, form("/library/capture/content", post, Some(&cookie))).await.0, StatusCode::OK);
+    let (status, _, posts) = send(&app, bearer("/api/v1/items?source=x", Some(&key))).await;
+    assert_eq!(status, StatusCode::OK);
+    let posts: serde_json::Value = serde_json::from_str(&posts).unwrap();
+    assert_eq!(posts.as_array().unwrap().len(), 1);
+    assert_eq!(posts[0]["source"], "X");
+    let x = call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"source":"x"}})))
+        .await;
+    assert_eq!(x["result"]["structuredContent"]["items"], posts);
+
     let (status, _, me) = send(&app, bearer("/api/v1/me", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);
     let me: serde_json::Value = serde_json::from_str(&me).unwrap();
@@ -3000,4 +3011,61 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
     for invalid in [format!("{large}x"), format!("{base}&content=bad%00text")] {
         assert_eq!(send(&app, form(path, &invalid, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
     }
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn chrome_capture_backdates_a_previous_import_and_keeps_the_earliest_save(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "first@example.com").await;
+    let app = app(pool);
+    let path = "/library/capture/content";
+    let base = "url=https://x.com/anne/status/99&title=Link&content=Example";
+    assert_eq!(send(&app, form(path, &format!("{base}&context=Mine"), Some(&cookie))).await.0, StatusCode::OK);
+    for change in ["&saved_at=2023-02-01T12:34:56.123Z", "&saved_at=2024-01-02T00:00:00Z", ""] {
+        let (status, _, body) = send(&app, form(path, &format!("{base}{change}"), Some(&cookie))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, _, page) = send(&app, get("/library?q=2023-02-01+Mine", Some(&cookie))).await;
+        assert!(page.contains("https://x.com/anne/status/99"));
+    }
+    for (invalid, status) in [
+        ("2999-01-01T00:00:00Z", StatusCode::BAD_REQUEST),
+        ("1960-01-01T00:00:00Z", StatusCode::BAD_REQUEST),
+        ("oops", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let req = form(path, &format!("{base}&saved_at={invalid}"), Some(&cookie));
+        assert_eq!(send(&app, req).await.0, status);
+    }
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn library_x_tab_filters_post_links_and_keeps_search_and_pagination(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "reader@example.com").await;
+    let (_, other) = settings_user(&pool, "other@example.com").await;
+    let app = app(pool);
+    for (path, url, title) in [
+        ("/library/capture/content", "https://x.com/anne/status/123", "BirdingOne"),
+        ("/library/capture", "https://x.com/i/web/status/234", "BirdingTwo"),
+        ("/library", "https://mobile.twitter.com/sam/status/345/photo/1?ref=test", "BirdingThree"),
+        ("/library", "https://x.com/anne", "Profile"),
+        ("/library", "https://x.com.evil.example/anne/status/123", "Lookalike"),
+        ("/library", "https://example.com/?next=https://x.com/anne/status/123", "Nested"),
+    ] {
+        let data = format!("title={title}&url={url}");
+        let status = send(&app, form(path, &data, Some(&cookie))).await.0;
+        assert_eq!(status, if path == "/library" { StatusCode::SEE_OTHER } else { StatusCode::OK });
+    }
+    let (_, _, x) = send(&app, get("/library?source=x", Some(&cookie))).await;
+    assert!(x.contains(r#"href="/library?source=x" aria-current="page">X</a>"#));
+    assert_eq!(x.matches("Birding").count(), 3);
+    assert_eq!(x.matches(r#"class="entry-source">X</span>"#).count(), 3);
+    let (_, _, manual) = send(&app, get("/library?source=manual", Some(&cookie))).await;
+    for excluded in ["Profile", "Lookalike", "Nested"] {
+        assert!(!x.contains(excluded) && manual.contains(excluded));
+    }
+    assert!(!manual.contains("Birding"));
+    let (_, _, first) = send(&app, get("/library?q=birding&source=x&limit=2", Some(&cookie))).await;
+    assert_eq!(first.matches("Birding").count(), 2);
+    assert!(first.contains("q=birding&amp;source=x&amp;limit=2&amp;page=2"));
+    assert!(!send(&app, get("/library?source=x", Some(&other))).await.2.contains("Birding"));
 }

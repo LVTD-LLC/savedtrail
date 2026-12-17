@@ -1,5 +1,9 @@
 # Changelog
 
+- Add an X tab for existing and new post links in the library and support `source=x` in REST and MCP. Re-import to apply earlier bookmark dates when X provides them.
+
+- Run X bookmark backfills in the Chrome service worker with no extra tab or scrolling. Check progress, pause, resume or stop from the popup.
+
 - Store imported text separately from personal notes and search it in Library, REST and MCP. Fix Chrome saves after navigating from X Home to History.
 
 - Import X Bookmarks while browsing other tabs. Automatically scroll after confirmation, with pause, resume and retry. Recognize the new X History layout.

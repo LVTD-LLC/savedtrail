@@ -61,32 +61,93 @@ function editor(item, saved) {
     };
 }
 
-async function start() {
-    try {
-        const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
-        const items = await capture(tab);
-        if (!items.length) {
-            footer.textContent = 'Check that Bookmarks is selected. You can switch tabs after starting. Leave this X tab open and return here to check progress.';
-            const info = document.createElement('p');
-            info.textContent = 'SavedTrail will scroll down automatically from here and save each post’s link and visible text. Start at the top for your full history.';
+async function importPanel(tab, initial) {
+    const manifest = chrome.runtime.getManifest();
+    const access = {permissions:manifest.optional_permissions,origins:manifest.optional_host_permissions};
+    const panel = document.createElement('section');
+    const history = /^https:\/\/x\.com\/i\/(history|bookmarks)\/?([?#]|$)/.test(tab.url || '');
+    const info = document.createElement('p');
+    info.setAttribute('role','status');
+    const controls = document.createElement('div');
+    panel.append(info,controls);
+    main.append(panel);
+    let version = 0;
+    async function render(state) {
+        const revision = ++version;
+        const phase = state?.phase;
+        const running = phase === 'running';
+        const resumable = phase === 'paused' || phase === 'failed';
+        const labels = {running:'Importing X bookmarks',paused:'Paused',failed:'Import interrupted',
+            complete:'Import complete',stopped:'Import stopped',error:'Unable to start'};
+        info.textContent = state ? labels[phase] + ' · ' + state.confirmed + ' confirmed · ' +
+            state.dated + ' save dates found. ' + state.message :
+            'Import all X bookmarks with post text and estimated save dates. SavedTrail runs in Chrome without opening another tab.';
+        footer.className = state?.message ? 'error' : '';
+        footer.textContent = running ? 'You can close X and this popup. Keep Chrome open.' :
+            !resumable && !history && state ? 'Open X History → Bookmarks to start another import.' :
+            'Allow temporary access to X, its public web files and cookies. SavedTrail reads only X’s anti-CSRF cookie.';
+        controls.replaceChildren();
+        const allowed = await chrome.permissions.getAll();
+        if (revision !== version) return;
+        const grant = {
+            origins:access.origins.filter(origin=>!allowed.origins.includes(origin)),
+            permissions:access.permissions.filter(name=>!allowed.permissions.includes(name))
+        };
+        function button(label, action) {
             const button = document.createElement('button');
-            button.textContent = 'I’m on Bookmarks — start import';
+            button.textContent = label;
             button.onclick = async () => {
                 button.disabled = true;
                 try {
-                    const [frame] = await chrome.scripting.executeScript({
-                        target:{tabId:tab.id}, files:['model.js','history.js']
-                    });
-                    if (!frame?.result) throw new Error();
-                    window.close();
-                } catch {
-                    footer.textContent = 'Open X Bookmarks and try again.';
+                    const needsAccess = action === 'start' || action === 'resume';
+                    if (needsAccess && !await chrome.permissions.request(access)) {
+                        throw new Error('Allow temporary access to start the import.');
+                    }
+                    const result = await chrome.runtime.sendMessage({bookmarks:{action,tabId:tab.id,grant}});
+                    if (!result?.ok) throw new Error(result?.error || 'Could not change the import.');
+                } catch (error) {
+                    footer.textContent = error.message;
                     button.disabled = false;
                 }
             };
-            main.append(info, button);
-            return;
+            controls.append(button);
         }
+        if (running || resumable) {
+            button(running ? 'Pause' : 'Resume',running ? 'pause' : 'resume');
+            button('Stop','stop');
+        } else if (history || !state) {
+            button('Start background import','start');
+        }
+        if (!history && state) {
+            const save = document.createElement('button');
+            save.textContent = 'Save this page';
+            save.onclick = () => {
+                chrome.storage.onChanged.removeListener(update);
+                panel.remove();
+                void start(true);
+            };
+            controls.append(save);
+        }
+    }
+    function update(changes,area) {
+        if (area === 'session' && changes.importStatus) void render(changes.importStatus.newValue);
+    }
+    chrome.storage.onChanged.addListener(update);
+    await render(initial);
+}
+
+async function start(savePage = false) {
+    try {
+        const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+        const {importStatus} = await chrome.storage.session.get('importStatus');
+        const finished = ['complete','error'].includes(importStatus?.phase);
+        if (!savePage && (['running','failed','paused'].includes(importStatus?.phase) ||
+            (finished && await chrome.action.getBadgeText({})))) {
+            if (finished) await chrome.action.setBadgeText({text:''});
+            return await importPanel(tab,importStatus);
+        }
+        const items = await capture(tab);
+        if (!items.length) return await importPanel(tab,importStatus);
         if (items.length > 1) footer.textContent = 'Saving ' + items.length + ' bookmarks…';
         const {saved, error} = await chrome.runtime.sendMessage({items});
         if (error) throw new Error('Saved ' + saved.length + ' of ' + items.length + '. ' + error);

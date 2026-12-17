@@ -17,9 +17,11 @@ test('capture validates URLs and respects SavedTrail byte and character limits',
     assert.equal(Buffer.byteLength(item.title),500);
     assert.equal(item.context.length,4000);
 });
-test('no browsing history, persistent X access or cookies', () => {
+test('X import access is optional and no browsing history or webRequest permissions are required', () => {
     const m = require('../../extension/manifest.json');
-    assert.deepEqual(m.permissions, ['activeTab','scripting']);
+    assert.deepEqual(m.permissions, ['activeTab','scripting','storage','alarms']);
+    assert.deepEqual(m.optional_permissions, ['cookies']);
+    assert.deepEqual(m.optional_host_permissions, ['https://x.com/*','https://api.x.com/*','https://abs.twimg.com/*']);
     assert.deepEqual(m.host_permissions, ['https://savedtrail.com/*']);
 });
 
@@ -108,72 +110,6 @@ test('worker saves without a tab and does not follow sign-in redirects', async (
     await assert.rejects(scope.submit({title:'Test'}), /Sign in/);
 });
 
-test('X history can only create bookmarks from a top-level X bookmarks page, without returning private notes', async () => {
-    let listener;
-    const calls = [];
-    const chrome = {runtime:{
-        getURL:name => 'chrome-extension://test/' + name,
-        onMessage:{addListener(fn) { listener = fn; }}
-    }};
-    const scope = vm.createContext({chrome, URL, setTimeout, clearTimeout, postLink, preparePost, prepare, importScripts() {}});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    scope.submit = async fields => { calls.push(fields); return {title:'private', context:'private'}; };
-    const sender = {url:'https://x.com/i/bookmarks/1234',frameId:0,tab:{id:5}};
-    const post = {url:'https://x.com/ann/status/123?utm=test', text:'original tweet', edit_context:'overwrite'};
-    for (const other of [{...sender,frameId:1},{...sender,url:'https://x.com/home'},
-        {...sender,url:'https://x.com.evil.example/i/bookmarks'}]) {
-        assert.notEqual(listener({history:[post]}, other, assert.fail),true);
-    }
-    assert.notEqual(listener({history:[{url:'https://example.org'}]},sender,assert.fail),true);
-    assert.notEqual(listener({history:[post],editId:'bad'},sender,assert.fail),true);
-    const reply = await new Promise(resolve => {
-        assert.equal(listener({history:[post]},sender,resolve),true);
-    });
-    assert.equal(JSON.stringify(reply),'{"confirmed":1}');
-    assert.equal(calls.length,1);
-    assert.equal(calls[0].url,'https://x.com/ann/status/123');
-    assert.equal(calls[0].content,'original tweet');
-    assert.equal(calls[0].context,'');
-    assert.equal(calls[0].edit_context,undefined);
-});
-
-test('history import acknowledges only the committed prefix of a failed batch', async () => {
-    let listener;
-    const chrome = {runtime:{
-        getURL:name => 'chrome-extension://test/' + name,
-        onMessage:{addListener(fn) { listener = fn; }}
-    }};
-    const scope = vm.createContext({chrome, URL, postLink, preparePost, prepare, importScripts() {}});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    let writes = 0;
-    scope.submit = async () => { if (++writes === 2) throw new Error('test failure'); };
-    const sender = {url:'https://x.com/i/bookmarks',frameId:0,tab:{id:5}};
-    const history = [1,2,3].map(id => ({url:'https://x.com/u/status/'+id,text:'post'}));
-    const reply = await new Promise(resolve => listener({history},sender,resolve));
-    assert.equal(reply.confirmed, 1);
-    assert.equal(writes, 2);
-});
-
-test('only a top-level X history tab can request a delayed worker reply without saving', () => {
-    let listener, fire, delay, reply;
-    const chrome = {runtime:{
-        getURL:name => 'chrome-extension://test/' + name,
-        onMessage:{addListener(fn) { listener = fn; }}
-    }};
-    const scope = vm.createContext({chrome, URL, importScripts() {}, setTimeout(fn, ms) { fire = fn; delay = ms; }});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    const sender = {url:'https://x.com/i/history', frameId:0, tab:{id:5}};
-    const request = {historyTick:true};
-    assert.equal(listener(request, {...sender, frameId:1}, assert.fail), undefined);
-    assert.equal(listener(request, {...sender, url:'https://x.com/home'}, assert.fail), undefined);
-    assert.equal(fire, undefined);
-    assert.equal(listener(request, sender, value=>{ reply = value; }), true);
-    assert.equal(reply, undefined);
-    assert.equal(delay, 500);
-    fire();
-    assert.equal(reply, true);
-});
-
 test('X History never saves the container URL, even while the selected tab is unknown', async () => {
     const url = 'https://x.com/i/history';
     assert.equal((await collect(url, [], '', 'bookmarks')).length, 0);
@@ -215,184 +151,249 @@ test('X rows use the post timestamp and text, require a bookmark on the new feed
     assert.deepEqual(readPost({...row, matches:()=>true}, true), {url, text:'Legacy'});
 });
 
-// Drive the actual injected session with a controllable clock, recycled rows
-// and worker acknowledgements. No network or browser permissions required.
-function historySession(ids, tab = 'bookmarks') {
-    const controls = [], listeners = {}, batches = [], scrolls = [], events = [];
-    let tick, acknowledge, wake;
-    const element = () => ({
-        isConnected:true, setAttribute() {}, style:{}, append() {}, attachShadow:element,
-        remove() { this.isConnected = false; }
-    });
-    const document = {body:element(), dispatchEvent(event) { events.push(event); }, createElement(tag) {
-        const node = element();
-        if (tag === 'button') controls.push(node);
-        return node;
-    }};
-    const feed = {ids, tab};
-    const scope = vm.createContext({
-        document, Event, innerHeight:1000, location:new URL('https://x.com/i/history'),
-        window:{
-            scrollY:0,
-            addEventListener(type, fn) { listeners[type] = fn; },
-            removeEventListener(type) { delete listeners[type]; },
-            scrollBy({top}) { scrolls.push(top); this.scrollY += top; }
-        },
-        MutationObserver:class { observe() {} disconnect() {} },
-        setTimeout(fn) { tick = fn; }, clearTimeout() { tick = null; },
-        selectedHistoryTab:()=>feed.tab,
-        postRows:()=>feed.ids.map(id=>({id, getBoundingClientRect:()=>({width:400,height:120,top:50,bottom:170})})),
-        readPost:row=>row.id && ({url:'https://x.com/ann/status/'+row.id,text:'Sample'}),
-        chrome:{runtime:{sendMessage({history, historyTick}) {
-            if (historyTick) return new Promise(resolve=>{ wake = resolve; });
-            batches.push(Array.from(history, post=>post.url.split('/').pop()));
-            return new Promise(resolve=>{ acknowledge = resolve; });
-        }}}
-    });
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/history.js'), 'utf8'), scope);
-    return {
-        feed, document, listeners, batches, scrolls, events, toggle:controls[0], stop:controls[1],
-        advance(n=1) {
-            for (let i=0; i<n; i++) {
-                const next = tick;
-                tick = null;
-                next?.();
-            }
-        },
-        async wake() { const reply = wake; wake = null; reply(true); await new Promise(resolve=>setImmediate(resolve)); },
-        async confirm(confirmed) { acknowledge({confirmed}); await new Promise(resolve=>setImmediate(resolve)); }
-    };
+// The worker has no tabs API. The only tab interaction is a one-off snapshot
+// of the History page the user invoked the extension on.
+const asset = 'https://abs.twimg.com/x-web/x-web/assets/example.js';
+const snapshot = {url:'https://x.com/i/history',assets:[asset,'https://evil.example/x.js']};
+const grant = {origins:['https://api.x.com/*','https://abs.twimg.com/*'],permissions:['cookies']};
+const startRun = {action:'start',tabId:1,grant};
+function post(id, time = Date.UTC(2023,1,1)) {
+    const tweet = {rest_id:String(id),core:{user_results:{result:{core:{screen_name:'ann'}}}},
+        legacy:{full_text:'Short',created_at:'2022-01-01T00:00:00Z'},
+        note_tweet:{note_tweet_results:{result:{text:'Longer'}}}};
+    return {sort_index:String(BigInt(time)<<20n),content:{itemContent:{tweet_results:{result:{tweet}}}}};
+}
+function timeline(entries, cursor) {
+    entries = entries.slice();
+    if (cursor) entries.push({content:{cursor_type:'Bottom',value:cursor}});
+    return {data:{bookmark_timeline_v2:{timeline:{instructions:[{__typename:'TimelineAddEntries',entries}]}}}};
 }
 
-test('backfill waits for saves and partially mounted rows, deduplicates overlaps and stops on a stalled feed', async () => {
-    const s = historySession([1, 2]);
-    s.advance(40);
-    assert.deepEqual(s.scrolls, []);
-    await s.confirm(2);
-    s.advance();
-    assert.ok(s.scrolls[0] > 0 && s.scrolls[0] < 1000);
-    s.feed.ids = [];
-    s.advance(8);
-    assert.equal(s.scrolls.length, 1);
-    s.feed.ids = [2, null];
-    s.advance(2);
-    assert.equal(s.scrolls.length, 1);
-    s.feed.ids = [2, 3];
-    s.advance();
-    assert.deepEqual(s.batches, [['1','2'], ['3']]);
-    await s.confirm(1);
-    s.advance(35);
-    const stopped = s.scrolls.length;
-    s.feed.ids = [4];
-    s.advance(20);
-    assert.equal(s.scrolls.length, stopped);
-    assert.equal(s.batches.length, 2);
-    assert.equal(s.toggle.textContent, 'Resume');
-    s.toggle.onclick();
-    s.advance();
-    assert.deepEqual(s.batches[2], ['4']);
-});
-
-test('partial save pauses scrolling, retries only unsaved posts and honors Finish while saving', async () => {
-    const s = historySession([1, 2, 3]);
-    await s.confirm(1);
-    s.advance(40);
-    assert.equal(s.toggle.textContent, 'Retry');
-    s.toggle.onclick();
-    assert.deepEqual(s.batches, [['1','2','3'], ['2','3']]);
-    s.stop.onclick();
-    assert.equal(s.stop.disabled, true);
-    await s.confirm(2);
-    s.feed.ids = [4];
-    s.advance(40);
-    assert.deepEqual(s.scrolls, []);
-    assert.equal(s.batches.length, 2);
-    assert.equal(s.stop.textContent, 'Close');
-    assert.equal(s.stop.disabled, false);
-});
-
-test('a hidden tab advances on worker replies, notifies the feed and still stops on Likes', async () => {
-    const s = historySession([1]);
-    await s.confirm(1);
-    s.document.hidden = true;
-    s.advance();
-    assert.equal(s.scrolls.length, 1);
-    assert.equal(s.events[0].type, 'scroll');
-    assert.equal(s.events[0].bubbles, true);
-    s.feed.ids = [1, 2];
-    await s.wake();
-    assert.deepEqual(s.batches, [['1'], ['2']]);
-    await s.wake();
-    assert.equal(s.scrolls.length, 1);
-    await s.confirm(1);
-    await s.wake();
-    assert.equal(s.scrolls.length, 2);
-    s.feed.tab = 'likes';
-    s.feed.ids = [3];
-    await s.wake();
-    assert.equal(s.batches.length, 2);
-    assert.deepEqual(s.listeners, {});
-});
-
-test('a tab switch cannot resume a paused import and leaving the feed stops the session', async () => {
-    const s = historySession([1]);
-    await s.confirm(1);
-    s.toggle.onclick();
-    s.document.hidden = true;
-    s.advance(40);
-    assert.deepEqual(s.scrolls, []);
-    s.document.hidden = false;
-    s.toggle.onclick();
-    s.advance();
-    assert.equal(s.scrolls.length, 1);
-    assert.deepEqual(s.events, []);
-    s.feed.tab = 'likes';
-    s.feed.ids = [2];
-    s.advance();
-    s.feed.tab = 'bookmarks';
-    s.advance();
-    assert.equal(s.batches.length, 1);
-    assert.deepEqual(s.listeners, {});
-
-    const manual = historySession([1], null);
-    await manual.confirm(1);
-    manual.listeners.keydown({type:'keydown', key:'Tab', ctrlKey:true, composedPath:()=>[]});
-    manual.listeners.pointerdown({composedPath:()=>[]});
-    manual.advance();
-    assert.deepEqual(manual.scrolls, []);
-    assert.deepEqual(manual.listeners, {});
-});
-
-test('X client-side navigation uses the current tab route but never changes origin or sends notes', async () => {
-    let listener;
-    const chrome = {runtime:{
-        getURL:name => 'chrome-extension://test/' + name,
-        onMessage:{addListener(fn) { listener = fn; }}
-    }};
-    const requests = [];
-    const scope = vm.createContext({chrome, URL, postLink, preparePost, importScripts() {}, URLSearchParams, AbortSignal,
-        fetch:async (url, opts) => {
-            requests.push({url, fields:opts.body});
-            return Response.json({title:'Mine', context:'private'});
+function serviceWorker({session={},local={},source=snapshot,pages=[],write}={}) {
+    const requested = [], saved = [], released = [], alarms = new Set(), snapshots = [];
+    let listener, alarm;
+    const runtime = {
+        getURL:name=>'chrome-extension://test/'+name,
+        onMessage:{addListener(fn) { listener=fn; }},
+        onStartup:{addListener() {}},onInstalled:{addListener() {}}
+    };
+    const storage = data=>({
+        get:async()=>structuredClone(data),
+        set:async changes=>Object.assign(data,structuredClone(changes)),
+        remove:async key=>delete data[key]
+    });
+    const chrome = {runtime,storage:{session:storage(session),local:storage(local)},
+        action:{setBadgeText:async()=>{}},
+        alarms:{create:async name=>alarms.add(name),clear:async name=>alarms.delete(name),
+            onAlarm:{addListener(fn){alarm=fn;}}},
+        permissions:{remove:async value=>released.push(value)},
+        scripting:{executeScript:async ({target})=>{
+            snapshots.push(target.tabId);
+            if (!source) throw new Error('Original tab has closed');
+            return [{result:source}];
+        }},
+        cookies:{get:async ({url,name})=>{
+            assert.equal(url,'https://x.com/');
+            assert.equal(name,'ct0');
+            return {value:'test-csrf'};
+        }}
+    };
+    const scope = vm.createContext({chrome,URL,URLSearchParams,AbortController,AbortSignal,TextEncoder,
+        setTimeout:fn=>setImmediate(fn),clearTimeout,importScripts(){},
+        fetch:async (url,options)=>{
+            if (url === asset) {
+                assert.equal(options.credentials,'omit');
+                return new Response('AAAAAAAAAAAAAAAAAAAAANRILg'+'x'.repeat(78)+
+                    ' id:"query-1",metadata:{},name:"BookmarkTimeline",operationKind:"query",text:null,providedVariables:{__relay_internal__pv__isloggedin:true}');
+            }
+            if (url === 'https://savedtrail.com/library/capture/content') {
+                assert.equal(options.headers,undefined);
+                assert.equal(options.redirect,'manual');
+                const fields = Object.fromEntries(options.body);
+                if (write) await write(fields);
+                saved.push(fields);
+                return Response.json({title:'OK',context:''});
+            }
+            const api = new URL(url);
+            assert.equal(api.origin+api.pathname,'https://api.x.com/graphql/query-1/BookmarkTimeline');
+            assert.equal(options.credentials,'include');
+            assert.equal(options.redirect,'error');
+            assert.equal(options.headers['x-csrf-token'],'test-csrf');
+            const variables = JSON.parse(api.searchParams.get('variables'));
+            assert.equal(variables.__relay_internal__pv__isloggedin,true);
+            requested.push(variables.cursor);
+            const page = pages.shift();
+            if (!page) throw new Error('Unexpected request');
+            return page instanceof Response ? page : Response.json(page);
         }});
-    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    const sender = {url:'https://x.com/home', frameId:0, tab:{id:5,url:'https://x.com/i/history'}};
-    const message = {history:[{url:'https://x.com/ann/status/8',text:'🌍'.repeat(10000)}]};
-    for (const other of [{...sender,url:'https://evil.example/home'},
-        {...sender,url:'https://x.com/i/history',tab:{id:5,url:'https://x.com/home'}}]) {
-        assert.notEqual(listener(message,other,assert.fail), true);
+    for (const script of ['worker','model','x-bookmarks','background']) {
+        vm.runInContext(fs.readFileSync(require.resolve('../../extension/'+script+'.js'),'utf8'),scope);
     }
-    const save = () => new Promise(resolve=>listener(message,sender,resolve));
-    assert.deepEqual(JSON.parse(JSON.stringify(await save())), {confirmed:1});
+    const command=bookmarks=>new Promise(resolve=>listener({bookmarks},{url:runtime.getURL('review.html')},resolve));
+    const done=()=>vm.runInContext('running?.done',scope);
+    return {command,done,alarm,session,local,requested,saved,released,alarms,snapshots,listener,scope};
+}
+
+test('the service worker imports 100 bookmarks across overlapping pages without a tab or any scrolling',async()=>{
+    const entries = Array.from({length:100},(_,i)=>post(i+1));
+    const w=serviceWorker({pages:[timeline(entries.slice(0,52),'next'),timeline(entries.slice(51),'end'),timeline([],'end')]});
+    assert.equal((await w.command(startRun)).ok,true);
+    await w.done();
+    assert.deepEqual(w.snapshots,[1]);
+    assert.deepEqual(w.requested,[undefined,'next','end']);
+    assert.equal(w.saved.length,100);
+    assert.equal(w.saved[52].url,'https://x.com/ann/status/53');
+    assert.equal(w.saved[52].context,'');
+    assert.equal(w.saved[52].content,'Longer');
+    assert.equal(w.saved[52].saved_at,'2023-02-01T00:00:00.000Z');
+    assert.deepEqual(w.session.importStatus,{phase:'complete',message:'',confirmed:100,dated:100,pages:3});
+    assert.equal(w.session.bookmarkJob,undefined);
+    assert.deepEqual(w.released,[grant]);
+    assert.equal(w.alarms.size,0);
+    assert.deepEqual(w.local,{});
+});
+
+test('retry in a new worker without X open skips confirmed writes on a partially saved page',async()=>{
+    const page=timeline([post(2),post(3)]);
+    const w=serviceWorker({pages:[timeline([post(1)],'page-2'),page],write:async fields=>{
+        if (fields.url.endsWith('/3')) throw new Error('Write failed');
+    }});
+    await w.command(startRun);
+    await w.done();
+    assert.equal(w.session.importStatus.phase,'failed');
+    assert.equal(w.session.importStatus.confirmed,2);
+    assert.equal(w.session.bookmarkJob.cursor,'page-2');
+    assert.doesNotMatch(JSON.stringify(w.session),/test-csrf|Longer|Bearer/);
+    const retry=serviceWorker({session:w.session,source:null,pages:[page]});
+    await retry.command({action:'resume',grant});
+    await retry.done();
+    assert.deepEqual(retry.snapshots,[]);
+    assert.deepEqual(retry.requested,['page-2']);
+    assert.deepEqual(retry.saved.map(s=>s.url),['https://x.com/ann/status/3']);
+    assert.equal(retry.session.importStatus.confirmed,3);
+});
+
+test('the restart alarm continues a saved cursor after suspension without the original tab',async()=>{
+    const session={importStatus:{phase:'running'},bookmarkJob:{cursor:'two',cursors:['two'],pages:1,dated:1,ids:['1'],assets:[asset]}};
+    const w=serviceWorker({session,local:{importGrant:grant},source:null,pages:[timeline([post(2)])]});
+    await w.alarm({name:'savedtrail-bookmark-import'});
+    await w.done();
+    assert.deepEqual(w.requested,['two']);
+    assert.deepEqual(w.snapshots,[]);
+    assert.equal(w.session.importStatus.phase,'complete');
+    assert.equal(w.session.importStatus.confirmed,2);
+});
+
+test('partial X responses, rate limits and cursor loops do not silently finish',async()=>{
+    for (const response of [{...timeline([post(1)]),errors:[{}]}, {},new Response('',{status:429}),timeline([post(1)],'same')]) {
+        const w=serviceWorker({pages:[timeline([post(1)],'same'),response]});
+        await w.command(startRun);
+        await w.done();
+        assert.equal(w.session.importStatus.phase,'failed');
+        assert.equal(w.saved.length,1);
+        assert.equal(w.session.bookmarkJob.cursor,'same');
+        assert.deepEqual(w.released,[grant]);
+        await w.command({action:'stop'});
+        assert.equal(w.session.bookmarkJob,undefined);
+    }
+});
+
+test('worker ignores page messages and refuses folder, third-party and lookalike sources',async()=>{
+    for (const url of ['https://x.com/i/bookmarks/4','https://evil.example/i/history','https://x.com.evil.example/i/history']){
+        const w=serviceWorker({source:{...snapshot,url}});
+        assert.equal(w.listener({bookmarks:startRun},{url},assert.fail),undefined);
+        assert.equal(w.listener({items:[{title:'payload'}]},{url},assert.fail),undefined);
+        await w.command(startRun);
+        await w.done();
+        assert.equal(w.session.importStatus.phase,'error');
+        assert.deepEqual(w.released,[grant]);
+        assert.deepEqual(w.requested,[]);
+    }
+});
+
+test('bookmark dates reject future dates and dates before publication, and support legacy ordering',()=>{
+    const {scope}=serviceWorker();
+    const entries=[post(1),post(2,Date.now()+60000),post(3,Date.UTC(2020,1,1)),post(4)];
+    entries[0].sortIndex=entries[0].sort_index;
+    delete entries[0].sort_index;
+    entries[3].sort_index='malformed';
+    const {posts}=scope.bookmarkPage(timeline(entries));
+    assert.deepEqual([...posts.values()].map(item=>item.saved_at),['2023-02-01T00:00:00.000Z',undefined,undefined,undefined]);
+});
+
+test('pause finishes the current write and resumes from the first unconfirmed bookmark',async()=>{
+    let release, started;
+    const pending = new Promise(resolve=>{release=resolve});
+    const writing = new Promise(resolve=>{started=resolve});
+    const page = timeline([post(1),post(2)]);
+    const w=serviceWorker({pages:[page,page],write:async()=>{started();await pending;}});
+    const [first,duplicate] = await Promise.all([w.command(startRun),w.command(startRun)]);
+    assert.equal(first.ok,true);
+    assert.match(duplicate.error,/already/);
+    await writing;
+    const pause=w.command({action:'pause'});
+    release();
+    await pause;
+    assert.equal(w.session.importStatus.phase,'paused');
+    assert.equal(w.session.importStatus.confirmed,1);
+    assert.equal(w.alarms.size,0);
+    assert.deepEqual(w.released,[grant]);
+    await w.command({action:'resume',grant});
+    await w.done();
+    assert.deepEqual(w.saved.map(s=>s.url),['https://x.com/ann/status/1','https://x.com/ann/status/2']);
+    assert.equal(w.session.importStatus.phase,'complete');
+});
+
+test('missing public X client metadata fails safely without tab creation or bookmark reads',async()=>{
+    const w=serviceWorker({source:{url:snapshot.url,assets:['https://evil.example/x.js']}});
+    await w.command(startRun);
+    await w.done();
+    assert.equal(w.session.importStatus.phase,'error');
+    assert.equal(w.session.bookmarkJob,undefined);
+    assert.deepEqual(w.released,[grant]);
+    assert.deepEqual(w.requested,[]);
+});
+
+test('the progress popup on another tab never autosaves that page and requests only optional access on resume',async()=>{
+    const buttons = [], messages = [], requests = [];
+    function element() {
+        return {append(){},setAttribute(){},replaceChildren(){buttons.length=0;},style:{}};
+    }
+    const main=element(), footer=element();
+    const document={
+        querySelector:name=>name==='main'?main:footer,
+        createElement(tag){
+            const node=element();
+            if (tag==='button') buttons.push(node);
+            return node;
+        }
+    };
+    const manifest=require('../../extension/manifest.json');
+    let change, captures=0;
+    const chrome={
+        tabs:{query:async()=>[{id:123,url:'https://example.org/'}]},
+        runtime:{getManifest:()=>manifest,sendMessage:async msg=>{messages.push(msg);return {ok:true};}},
+        permissions:{
+            getAll:async()=>({origins:['https://x.com/*'],permissions:[]}),
+            request:async value=>{requests.push(value);return true;}
+        },
+        storage:{
+            session:{get:async()=>({importStatus:{phase:'running',confirmed:52,dated:42,message:''}})},
+            onChanged:{addListener:fn=>{change=fn;}}
+        }
+    };
+    const context=vm.createContext({chrome,document,capture:async()=>{captures++;return [];}});
+    await vm.runInContext(fs.readFileSync(require.resolve('../../extension/review.js'),'utf8'),context);
+    assert.deepEqual(buttons.map(b=>b.textContent),['Pause','Stop','Save this page']);
+    await buttons[0].onclick();
+    assert.equal(messages[0].bookmarks.action,'pause');
+    assert.equal(requests.length,0);
+    change({importStatus:{newValue:{phase:'paused',confirmed:52,dated:42,message:''}}},'session');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(buttons[0].textContent,'Resume');
+    await buttons[0].onclick();
     assert.equal(requests.length,1);
-    assert.equal(requests[0].url,'https://savedtrail.com/library/capture/content');
-    assert.equal(requests[0].fields.get('content'), message.history[0].text);
-    assert.equal(requests[0].fields.get('context'), '');
-    for (const [status, reason] of [[404,/update/], [403,/HTTP 403/], [401,/Sign in/]]) {
-        scope.fetch = async () => new Response('private response', {status});
-        const result = await save();
-        assert.equal(result.confirmed, 0);
-        assert.match(result.error, reason);
-        assert.doesNotMatch(result.error, /private/);
-    }
+    assert.equal(messages[1].bookmarks.action,'resume');
+    assert.deepEqual(messages[1].bookmarks.grant.origins,['https://api.x.com/*','https://abs.twimg.com/*']);
+    assert.equal(captures,0);
 });
