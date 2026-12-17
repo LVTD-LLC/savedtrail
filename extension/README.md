@@ -22,7 +22,7 @@ developer account, API key or X password required.
 
 Only the action grants temporary access to the current tab. The extension
 has ongoing host permission only on savedtrail.com to check sign-in and
-submit to /library/capture. Saving reuses an open library tab or opens a temporary background tab; the active page stays in focus. No cookies API, background polling, local storage
+submit to /library/capture. The service worker submits directly, without opening a tab. No cookies API, background polling, local storage
 or third-party analytics. Check sensitive URLs and private text before invoking the extension:
 saved content becomes searchable by your connected agents.
 

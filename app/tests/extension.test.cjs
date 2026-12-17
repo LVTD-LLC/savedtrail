@@ -72,8 +72,7 @@ test('autosave serializes the initial capture and coalesces rapid edits after po
     }};
     const scope = vm.createContext({chrome, setTimeout, clearTimeout});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    scope.withLibrary = run => run(1, 'document');
-    scope.submit = async (tab, doc, fields) => { calls.push(fields); return fields; };
+    scope.submit = async (fields) => { calls.push(fields); return fields; };
     const sender = {url:chrome.runtime.getURL('review.html')};
     const save = data => new Promise(resolve => listener(data, sender, resolve));
     const first = save({items:[{title:'Initial'}]});
@@ -82,4 +81,26 @@ test('autosave serializes the initial capture and coalesces rapid edits after po
     assert.equal((await early).superseded,true);
     await Promise.all([first,last]);
     assert.deepEqual(calls,[{title:'Initial'},{edit_title:'Final'}]);
+});
+
+test('worker saves without a tab and does not follow sign-in redirects', async () => {
+    const chrome = {runtime:{onMessage:{addListener(){}}}};
+    const requests = [];
+    const scope = vm.createContext({chrome, URLSearchParams, AbortSignal,
+        fetch: async (url, opts) => {
+            requests.push({url, opts});
+            return requests.length === 1
+                ? Response.json({title:'Mine',context:'Saved'})
+                : {type:'opaqueredirect',ok:false};
+        }});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
+    const item = await scope.submit({url:'https://example.org/',title:'A&B'});
+    assert.equal(item.context, 'Saved');
+    const {url,opts} = requests[0];
+    assert.equal(url, 'https://savedtrail.com/library/capture');
+    assert.equal(opts.credentials, 'include');
+    assert.equal(opts.redirect, 'manual');
+    assert.equal(opts.method, 'POST');
+    assert.equal(opts.body.get('title'), 'A&B');
+    await assert.rejects(scope.submit({title:'Test'}), /Sign in/);
 });
