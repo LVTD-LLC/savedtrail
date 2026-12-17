@@ -8,12 +8,10 @@
     const highlighted = selection?.toString().trim().slice(0, 10000) || '';
     const posts = [];
     if (isBookmarks || permalink) {
-        for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
+        for (const article of postRows()) {
             if (isBookmarks && (!highlighted || !selection.getRangeAt(0).intersectsNode(article))) continue;
-            const anchor = article.querySelector('a[href*="/status/"] time')?.closest('a');
-            if (!anchor) continue;
-            const body = article.querySelector('[data-testid="tweetText"]');
-            posts.push({url: anchor.href, text: body?.innerText.slice(0, 10000) || ''});
+            const post = readPost(article, isBookmarks);
+            if (post) posts.push(post);
         }
     }
     return {url: location.href, title: document.title, highlighted, posts, historyTab};

@@ -149,8 +149,17 @@ pub fn router(state: SharedState) -> Router {
         .route("/docs/{slug}", get(docs_article))
         .route("/llms.txt", get(llms_txt))
         .route("/llms-full.txt", get(llms_full_txt));
-    // Forms are small. The one multipart upload gets its own, larger limit.
+    // Give long, percent-encoded content and multipart uploads their own limits.
     let router = router.layer(RequestBodyLimitLayer::new(64 * 1024));
+    // An older server silently ignores new form fields. A distinct route
+    // prevents the extension from acknowledging text that was never stored.
+    #[cfg(feature = "auth")]
+    let router = router.merge(
+        Router::new()
+            .route("/library/capture/content", post(crate::library::capture))
+            .layer(RequestBodyLimitLayer::new(192 * 1024))
+            .layer(middleware::from_fn(same_origin_guard(state.cfg.site_url.clone()))),
+    );
     #[cfg(feature = "storage")]
     let router = router
         .merge(

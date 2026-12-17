@@ -23,7 +23,36 @@ function prepare({url, title, context}) {
     return {url: link.href, title: label, context: Array.from(context || '').slice(0, 4000).join('')};
 }
 
-if (typeof module !== 'undefined') module.exports = {prepare, postLink};
+function preparePost(url, text) {
+    const author = url.split('/')[3];
+    const label = author === 'i' ? 'X' : 'X · @' + author;
+    const title = label + ' — ' + (text || url.split('/').pop());
+    return {...prepare({url, title}), content:text};
+}
+
+// X's newer timeline wraps each post in a labelled row. Quoted posts
+// and media can have their own status links, so use the row's timestamp.
+function postRows() {
+    return document.querySelectorAll(
+        ':is(main, [role="main"], [data-testid="primaryColumn"]) ' +
+        ':is(article[data-testid="tweet"], [role="article"][aria-labelledby])'
+    );
+}
+
+function readPost(row, bookmarks) {
+    if (row.closest('[data-testid="placementTracking"], [role="dialog"]')) return null;
+    const legacy = row.matches('article[data-testid="tweet"]');
+    if (!legacy && (row.querySelector('[id$="-promoted"]') ||
+        (bookmarks && !row.querySelector('[data-engagement-action="bookmark"] [aria-pressed="true"]')))) return null;
+    const anchor = legacy ? row.querySelector('a[href*="/status/"] time')?.closest('a')
+        : row.querySelector('a[id$="-time"][href*="/status/"]');
+    const url = postLink(anchor?.href);
+    if (!url) return null;
+    const body = row.querySelector(legacy ? '[data-testid="tweetText"]' : '[id$="-text"]');
+    const text = Array.from(body?.innerText.trim() || '').slice(0, 10000).join('');
+    if (!text && !row.querySelector('[id$="-attachments"],[data-testid="tweetPhoto"],video,[data-testid="card.wrapper"]')) return null;
+    return {url, text};
+}
 
 // X also puts Bookmarks and Likes at the same /i/history URL. Never
 // assume the first tab is active, or infer it from individual saved tweets.
@@ -35,8 +64,11 @@ function selectedHistoryTab(root = document) {
     let bookmarks = false;
     for (const tab of chosen) {
         const label = (tab.textContent + ' ' + (tab.getAttribute('aria-label') || '')).trim();
-        if (/\blikes\b/i.test(label)) return 'likes';
-        if (/\bbookmarks\b/i.test(label) || /\/i\/bookmarks\b/.test(tab.getAttribute('href') || '')) bookmarks = true;
+        // The current layout renders the same tab label twice without a space.
+        if (/\b(?:likes){1,2}\b/i.test(label)) return 'likes';
+        if (/\b(?:bookmarks){1,2}\b/i.test(label) || /\/i\/bookmarks\b/.test(tab.getAttribute('href') || '')) bookmarks = true;
     }
     return bookmarks ? 'bookmarks' : null;
 }
+
+if (typeof module !== 'undefined') module.exports = {prepare, preparePost, postLink, selectedHistoryTab, readPost};
