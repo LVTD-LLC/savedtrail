@@ -33,6 +33,9 @@ pub struct Origin {
 #[derive(Serialize)]
 #[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
 pub struct Item {
+    #[serde(skip)]
+    #[cfg_attr(feature = "api", schema(ignore))]
+    pub bookmark_id: Uuid,
     /// Bounded excerpt, never the entire long transcript in a result list.
     pub transcript_excerpt: Option<String>,
     pub transcript_manual: Option<bool>,
@@ -83,6 +86,16 @@ impl Search {
 // One search contract for the browser, REST and MCP. Match words across fields,
 // in any order. Never interpret a user's punctuation as SQL wildcards.
 pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_limit: u32) -> Result<Results, AppError> {
+    lookup(state, owner, query, default_limit, None).await
+}
+
+async fn lookup(
+    state: &SharedState,
+    owner: Uuid,
+    query: &Search,
+    default_limit: u32,
+    id: Option<Uuid>,
+) -> Result<Results, AppError> {
     let limit = query.limit.unwrap_or(default_limit);
     let page = query.page.unwrap_or(1);
     let source = query.source.to_ascii_lowercase();
@@ -104,7 +117,13 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
     let mut items = sqlx::query_as!(
         Item,
         r#"
-        SELECT title, url, source, saved_at, context, content,
+        SELECT bookmark_id,title, url, source, saved_at, context,
+          concat_ws(E'\n\n', nullif(i.content,''),
+              (SELECT string_agg(CASE WHEN $6::uuid IS NULL THEN left(o.content,10000) ELSE o.content END,
+                 E'\n\n' ORDER BY o.source,o.external_id)
+               FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND o.content<>''),
+              (SELECT t.body FROM youtube_transcripts t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
+          ) AS "content!",
           (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))
              FROM unnest($3::text[]) word),1)-100) FOR 360)
              FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
@@ -115,7 +134,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
             'collections',o.collections,'note',o.note) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i
-        WHERE user_id = $1 AND ($2 = '' OR lower(source) = $2 OR EXISTS (
+        WHERE user_id = $1 AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
           AND NOT EXISTS (
@@ -126,7 +145,7 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
                AND strpos(lower(t.body),lower(term))>0)
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
-              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.homepage,o.language,o.license,
+              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.content,o.homepage,o.language,o.license,
                   array_to_string(o.tags,' '),array_to_string(o.collections,' '))),lower(term)) > 0
             )
           )
@@ -136,10 +155,21 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
         source,
         &terms,
         i64::from(limit) + 1,
-        offset
+        offset,
+        id
     )
     .fetch_all(&state.pool)
     .await?;
+    if id.is_none() {
+        for item in &mut items {
+            if let Some(excerpt) = &item.transcript_excerpt {
+                if !item.content.is_empty() {
+                    item.content.push_str("\n\n");
+                }
+                item.content.push_str(excerpt);
+            }
+        }
+    }
     let next_page = (items.len() > limit as usize).then_some(page + 1);
     items.truncate(limit as usize);
     Ok(Results { items, page, next_page })
@@ -309,6 +339,74 @@ pub(crate) fn symbol(source: &str) -> maud::Markup {
         }
     }
 }
+pub async fn detail(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<Response, AppError> {
+    let item = lookup(&state, user.id, &Search::default(), 1, Some(id))
+        .await?
+        .items
+        .pop()
+        .ok_or_else(|| AppError::Status(StatusCode::NOT_FOUND, "Bookmark not found.".into()))?;
+    let body = html! {
+        article class="workspace bookmark-reader" {
+            a href="/library" {"← Library"}
+            h1 {(item.title)}
+            p {(item.source) " · " (views::short_date(item.saved_at))}
+            a class="btn btn-primary" href=(item.url) target="_blank" rel="noopener noreferrer" {"Open original ↗"}
+            p class="entry-address" {(item.url)}
+            @if !item.context.is_empty(){h2 {"Context"} p class="origin-note" {(item.context)}}
+            @if !item.content.is_empty() {
+                h2 { "Content" @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {" · Transcript"} @else {" · AI transcript"} } }
+                div class="origin-note" { (item.content) }
+            }
+            @for origin in item.origins.iter() {
+                h3 { (origin.source) }
+                p { (origin.saved_at) }
+                @for path in &origin.collections {p {(path)}}
+                @for tag in &origin.tags {span class="bookmark-tag" {"#" (tag)}}
+                @if let Some(language)=&origin.language { " " (language) }
+                @if let Some(license)=&origin.license { " · " (license) }
+                @if let Some(site) = &origin.homepage { p { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } } }
+                @if !origin.note.is_empty() && origin.note!=item.context { p class="origin-note" { (origin.note) } }
+            }
+            @if item.transcript_manual.is_some(){
+                @if let Some(excerpt)=&item.transcript_excerpt{
+                    @if excerpt.is_empty(){p {"No speech detected."}} @else {
+
+                        @if let Some(seconds)=crate::transcript::timestamp(excerpt){
+                            a href={(item.url) "&t=" (seconds) "s"} target="_blank" rel="noopener noreferrer" {"Play from " (seconds/60) ":" (format!("{:02}",seconds%60)) " ↗"}
+                        }
+                    }
+                }
+                form class="form" method="post" action="/library/transcript" {
+                    input type="hidden" name="url" value=(item.url);
+                    label {"Add or replace transcript" textarea name="body" required placeholder="Paste authorized text, VTT or SRT (up to 500 KB)" {}}
+                    button class="btn" {"Save transcript"}
+                }
+                @if item.transcript_excerpt.is_some(){
+                    form method="post" action="/library/transcript" {
+                        input type="hidden" name="url" value=(item.url);
+                        input type="hidden" name="body" value="";
+                        button class="btn" {"Remove transcript"}
+                    }
+                }
+            }
+            form class="form" method="post" action="/library/context" {
+                input type="hidden" name="url" value=(item.url);
+                label { "Your context" textarea name="context" maxlength="4000" placeholder="When, where or why did you save this?" { (item.context) } }
+                button class="btn btn-primary" { "Save context" }
+            }
+
+        }
+    };
+    Ok(crate::routes::html(
+        StatusCode::OK,
+        views::layout(&state, views::Page { title: "Bookmark", path: "/library", user: Some(&user), body }),
+    ))
+}
+
 pub async fn page(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
@@ -371,61 +469,24 @@ pub async fn page(
             } @else {
                 ul class="entries" {
                     @for item in &results.items {
-                        li { a href=(item.url) target="_blank" rel="noopener noreferrer" {
-                            span class="origin" { (symbol(&item.source)) }
-                            span class="entry-text" { strong { (item.title) } small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) } }
-                            span class="entry-source" { (item.source) }
-                            time datetime=(item.saved_at.date()) { (views::short_date(item.saved_at)) }
-                            span class="out" aria-hidden="true" { "↗" }
-                        }
-                        details class="save-details" {
-                            summary {
-                                @if !item.context.is_empty() { (item.context) }
-                                @else if !item.content.is_empty() { "Content and context" }
-                                @else { "Context" }
-                                @for origin in item.origins.iter() {
-                                    @if let Some(language) = &origin.language { " · " (language) }
-                                    @if let Some(license) = &origin.license { " · " (license) }
-                                    @for path in &origin.collections { " · " (path) }
-                                    @for tag in &origin.tags { " #" (tag) }
-                                }
-                            }
-                            @if !item.content.is_empty() {
-                                p class="origin-note" { strong { "Imported content · " } (item.content) }
-                            }
-                            @for origin in item.origins.iter() {
-                                p { (origin.source) " · " (origin.saved_at) }
-                                @if let Some(site) = &origin.homepage { p { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } } }
-                                @if !origin.note.is_empty() { p class="origin-note" { (origin.note) } }
-                            }
-                            @if let Some(manual)=item.transcript_manual{
-                                @if let Some(excerpt)=&item.transcript_excerpt{
-                                    @if excerpt.is_empty(){p {"No speech detected."}} @else {
-                                        p class="origin-note" {strong {@if manual {"Transcript · "} @else {"AI transcript · "}} (excerpt)}
-                                        @if let Some(seconds)=crate::transcript::timestamp(excerpt){
-                                            a href={(item.url) "&t=" (seconds) "s"} target="_blank" rel="noopener noreferrer" {"Play from " (seconds/60) ":" (format!("{:02}",seconds%60)) " ↗"}
-                                        }
+                        li {
+                            a href={ "/library/items/" (item.bookmark_id) } {
+                                span class="origin" { (symbol(&item.source)) }
+                                span class="entry-text" {
+                                    strong { (item.title) }
+                                    small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) }
+                                    @if !item.context.is_empty(){span class="entry-context" {(item.context)}}
+                                    @if !item.content.is_empty(){span class="entry-preview" {(item.content.chars().take(280).collect::<String>())}}
+                                    @for origin in item.origins.iter().take(3) {
+                                        @if !origin.note.is_empty() && origin.note!=item.context {small {(origin.note)}}
+                                        @if let Some(language)=&origin.language {span class="bookmark-tag" {(language)}}
+                                        @for tag in origin.tags.iter().take(5) {span class="bookmark-tag" {"#" (tag)}}
                                     }
                                 }
-                                form class="form" method="post" action="/library/transcript" {
-                                    input type="hidden" name="url" value=(item.url);
-                                    label {"Add or replace transcript" textarea name="body" required placeholder="Paste authorized text, VTT or SRT (up to 500 KB)" {}}
-                                    button class="btn" {"Save transcript"}
-                                }
-                                @if item.transcript_excerpt.is_some(){
-                                    form method="post" action="/library/transcript" {
-                                        input type="hidden" name="url" value=(item.url);
-                                        input type="hidden" name="body" value="";
-                                        button class="btn" {"Remove transcript"}
-                                    }
-                                }
+                                span class="entry-source" { (item.source) }
+                                time datetime=(item.saved_at.date()) { (views::short_date(item.saved_at)) }
+                                span class="out" aria-hidden="true" { "›" }
                             }
-                            form class="form" method="post" action="/library/context" {
-                                input type="hidden" name="url" value=(item.url);
-                                label { "Your context" textarea name="context" maxlength="4000" placeholder="When, where or why did you save this?" { (item.context) } }
-                                button class="btn btn-primary" { "Save context" }
-                            }
-                        }
                         }
                     }
                 }
@@ -480,6 +541,8 @@ pub async fn integrations(
                 Some("failed") => div class="alert" role="alert" { "We couldn’t verify the Raindrop sign-in. Start again in this browser." },
                 Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. Try connecting again." },
                 Some("exchange") => div class="alert" role="alert" { "We couldn’t get an access token from Raindrop. Try connecting again." },
+                Some("queued") => div class="alert" role="status" {"Raindrop refresh queued. Existing notes will be preserved."},
+                Some("busy") => div class="alert" role="status" {"Refresh unavailable. Check your connection or wait five minutes after the last sync."},
                 Some("connected") if raindrop.is_some() => div class="alert" role="status" { "Raindrop connected. Your bookmarks will appear in Library as they sync." },
                 Some("disconnected") if raindrop.is_none() => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
                 _ => {}
@@ -492,6 +555,7 @@ pub async fn integrations(
                     p { @if let Some(row)=raindrop { (row.label()) } @else { "All bookmarks from your collections." } }
                 }
                 @if raindrop.is_some() {
+                    form method="post" action="/integrations/raindrop/refresh" {button class="btn" {"Refresh all bookmarks"}}
                     form method="post" action="/integrations/raindrop/disconnect" { button class="btn" { "Disconnect" } }
                 } @else if state.raindrop.is_some(){
                     form method="post" action="/integrations/raindrop/connect" {button class="btn btn-primary" { "Connect Raindrop" }}

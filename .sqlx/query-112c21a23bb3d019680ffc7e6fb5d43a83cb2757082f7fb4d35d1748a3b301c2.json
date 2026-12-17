@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license,content)\n                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10,$11,$12)\n                ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET\n                saved_at=COALESCE($5,save_origins.saved_at),tags=excluded.tags,\n                collections=excluded.collections,note=excluded.note,refreshed_at=now(),\n                content=CASE WHEN excluded.source='Raindrop' THEN excluded.content ELSE save_origins.content END,\n                homepage=excluded.homepage,language=excluded.language,license=excluded.license",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "112c21a23bb3d019680ffc7e6fb5d43a83cb2757082f7fb4d35d1748a3b301c2"
+}

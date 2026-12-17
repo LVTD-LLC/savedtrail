@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE save_origins SET readme_due=now()+interval '6 hours'\n        WHERE ctid=(SELECT o.ctid FROM save_origins o JOIN source_syncs s USING(user_id,source)\n          WHERE o.source='GitHub' AND o.readme_due<=now()\n          ORDER BY o.readme_due LIMIT 1 FOR UPDATE OF o SKIP LOCKED)\n        RETURNING user_id,url,external_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "save_origins",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_origins",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_origins",
+            "name": "external_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bfe9db979e992b9e52c30ed342de1c335abc691b1a23cee7ac1907d300858cd3"
+}

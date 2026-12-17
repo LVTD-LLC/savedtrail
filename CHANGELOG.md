@@ -1,5 +1,6 @@
 # Changelog
 
+- Open private bookmark pages from Library previews. Search Raindrop descriptions and collection tags, public GitHub README text and authorized YouTube transcripts alongside personal context.
 - Add an X tab for existing and new post links in the library and support `source=x` in REST and MCP. Re-import to apply earlier bookmark dates when X provides them.
 
 - Run X bookmark backfills in the Chrome service worker with no extra tab or scrolling. Check progress, pause, resume or stop from the popup.

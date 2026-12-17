@@ -403,13 +403,13 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(26), "expected migrations 0001..0026");
+    assert_eq!(latest, Some(27), "expected migrations 0001..0027");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("SELECT user_id, url, title FROM saved_items LIMIT 0").execute(&pool).await.unwrap();
+    sqlx::query("SELECT bookmark_id, user_id, url, title FROM saved_items LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id FROM sessions LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id, redirect_uris FROM oauth_clients LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT code_hash, code_challenge FROM oauth_codes LIMIT 0").execute(&pool).await.unwrap();
@@ -1800,6 +1800,12 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert!(page.contains("Meetup notes") && page.contains("#Rust"));
     let query = "/library?q=maps.example.org+c%2B%2B+mit+geo+atlas";
     let (_, _, page) = send(&app, get(query, Some(&cookie))).await;
+    let path = bookmark_path(&page);
+    assert_eq!(send(&app, get(path, Some(&other_cookie))).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, get(path, None)).await.0, StatusCode::SEE_OTHER);
+    let (status, _, page) = send(&app, get(path, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Open original") && page.contains(r#"target="_blank" rel="noopener noreferrer""#));
     assert!(page.contains("href=\"https://maps.example.org/\"") && page.contains("C++"));
     assert!(!send(&app, get(query, Some(&other_cookie))).await.2.contains("Offline atlas"));
     assert_eq!(items[0]["origins"][1]["license"], "MIT");
@@ -3004,6 +3010,8 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
         assert_eq!(item["context"], "My thoughts");
     }
     let (_, _, page) = send(&app, get("/library?q=fieldwork+thoughts", Some(&cookie))).await;
+    assert!(page.contains("My thoughts") && !page.contains("Save context"));
+    let (_, _, page) = send(&app, get(bookmark_path(&page), Some(&cookie))).await;
     assert!(page.contains("Original fieldwork &lt;script&gt;") && page.contains("My thoughts</textarea>"));
     assert!(!send(&app, get("/library?q=fieldwork", Some(&other))).await.2.contains("Original fieldwork"));
     let large = format!("{base}&content={}", "%F0%9F%8C%8D".repeat(10_000));
@@ -3025,7 +3033,7 @@ async fn chrome_capture_backdates_a_previous_import_and_keeps_the_earliest_save(
         let (status, _, body) = send(&app, form(path, &format!("{base}{change}"), Some(&cookie))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (_, _, page) = send(&app, get("/library?q=2023-02-01+Mine", Some(&cookie))).await;
-        assert!(page.contains("https://x.com/anne/status/99"));
+        assert!(page.contains("x.com/anne/status/99"));
     }
     for (invalid, status) in [
         ("2999-01-01T00:00:00Z", StatusCode::BAD_REQUEST),
@@ -3068,4 +3076,10 @@ async fn library_x_tab_filters_post_links_and_keeps_search_and_pagination(pool: 
     assert_eq!(first.matches("Birding").count(), 2);
     assert!(first.contains("q=birding&amp;source=x&amp;limit=2&amp;page=2"));
     assert!(!send(&app, get("/library?source=x", Some(&other))).await.2.contains("Birding"));
+}
+
+#[cfg(feature = "auth")]
+fn bookmark_path(page: &str) -> &str {
+    let start = page.find("/library/items/").unwrap();
+    page[start..].split('"').next().unwrap()
 }
