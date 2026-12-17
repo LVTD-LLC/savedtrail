@@ -80,8 +80,9 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/register", post(crate::passkeys::register))
         .route("/passkeys/sign-in/options", post(crate::passkeys::sign_in_options))
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
-        .route("/dashboard", get(dashboard))
-        .route("/library/import", post(crate::library::import_page))
+        .route("/dashboard", get(|_: CurrentUser| async { Redirect::to("/library") }))
+        .route("/integrations", get(crate::library::integrations))
+        .route("/integrations/import", post(crate::library::import_page))
         .route("/integrations/raindrop/connect", post(crate::raindrop::connect))
         .route("/integrations/raindrop/callback", get(crate::raindrop::callback))
         .route("/integrations/raindrop/disconnect", post(crate::raindrop::disconnect))
@@ -182,11 +183,26 @@ fn public_page(
     render: impl Fn(&SharedState, Option<&User>) -> Markup + Clone + Send + Sync + 'static,
 ) -> axum::routing::MethodRouter<SharedState> {
     let prepared = app_core::public_page::PublicPage::new(&render(state, None).into_string());
-    get(move |State(state): State<SharedState>, MaybeUser(user): MaybeUser, headers: HeaderMap| {
-        let prepared = prepared.clone();
-        let render = render.clone();
-        async move { prepared.respond(&headers, || html(StatusCode::OK, render(&state, user.as_ref()))) }
-    })
+    get(
+        move |State(state): State<SharedState>,
+              MaybeUser(user): MaybeUser,
+              uri: axum::http::Uri,
+              headers: HeaderMap| {
+            let prepared = prepared.clone();
+            let render = render.clone();
+            async move {
+                prepared.respond(&headers, || {
+                    #[cfg(feature = "auth")]
+                    if uri.path() == "/" && user.is_some() {
+                        return Redirect::to("/library").into_response();
+                    }
+                    #[cfg(not(feature = "auth"))]
+                    let _ = uri;
+                    html(StatusCode::OK, render(&state, user.as_ref()))
+                })
+            }
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -216,21 +232,6 @@ fn terms(state: &SharedState, user: Option<&User>) -> Markup {
 fn privacy(state: &SharedState, user: Option<&User>) -> Markup {
     let page = Page { title: "Privacy Policy", path: "/privacy", user, body: views::legal::privacy() };
     views::layout(state, page)
-}
-
-#[cfg(feature = "auth")]
-async fn dashboard(State(state): State<SharedState>, CurrentUser(user): CurrentUser, headers: HeaderMap) -> Response {
-    #[cfg(feature = "posthog")]
-    crate::analytics::record_user(&user);
-    // Every sign-in path lands here; an interrupted OAuth consent resumes first.
-    #[cfg(feature = "api")]
-    if let Some(resume) = crate::oauth_server::resume(&headers, state.cfg.secure_cookies()) {
-        return resume;
-    }
-    #[cfg(not(feature = "api"))]
-    let _ = headers;
-    let page = Page { title: "Dashboard", path: "/dashboard", user: Some(&user), body: views::pages::dashboard(&user) };
-    html(StatusCode::OK, views::layout(&state, page))
 }
 
 async fn not_found(
@@ -320,7 +321,7 @@ pub(crate) fn auth_page(state: &SharedState, kind: views::pages::AuthKind, email
 #[cfg(feature = "auth")]
 async fn sign_up_page(State(state): State<SharedState>, MaybeUser(user): MaybeUser) -> Response {
     if user.is_some() {
-        return Redirect::to("/dashboard").into_response();
+        return Redirect::to("/library").into_response();
     }
     html(StatusCode::OK, auth_page(&state, views::pages::AuthKind::SignUp, "", None))
 }
@@ -333,7 +334,7 @@ async fn sign_in_page(
     Query(notice): Query<std::collections::HashMap<String, String>>,
 ) -> Response {
     if user.is_some() {
-        return Redirect::to("/dashboard").into_response();
+        return Redirect::to("/library").into_response();
     }
     #[cfg(feature = "social-login")]
     let message = crate::social_login::sign_in_notice(&notice);
@@ -573,7 +574,7 @@ pub(crate) async fn session_cookie(
 #[cfg(feature = "auth")]
 pub(crate) async fn start_session(state: &SharedState, user: &users::User) -> Result<Response, AppError> {
     let cookie = session_cookie(state, user).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to("/dashboard")).into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to("/library")).into_response())
 }
 
 #[cfg(feature = "auth")]

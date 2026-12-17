@@ -16,7 +16,7 @@ turn it on. They are shown eight single-use recovery codes once, for the day
 the phone is lost.
 
 From then on, signing in with the password lands on a code prompt instead of
-the dashboard. A correct authenticator code or an unused recovery code
+the library. A correct authenticator code or an unused recovery code
 finishes the sign-in; five wrong codes send the user back to the password
 form. Signing in with a passkey skips the prompt: a passkey already proves
 possession of a device and a biometric or PIN, so it is two factors by

@@ -125,7 +125,7 @@ async fn google_signup_repeat_login_and_identity_survive_email_changes(pool: PgP
     }
     let (path, browser) = start_flow(&app, "/auth/google", "", "").await;
     let (_, headers, _) = send(&app, &path, None, &browser).await;
-    assert_eq!(headers[header::LOCATION], "/dashboard");
+    assert_eq!(headers[header::LOCATION], "/library");
     assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
     let session = cookie(&headers, "session");
     let row = sqlx::query!("SELECT id, passwordless, is_admin FROM users WHERE email = 'google-user@gmail.com'")
@@ -141,18 +141,18 @@ async fn google_signup_repeat_login_and_identity_survive_email_changes(pool: PgP
     assert!(settings.contains("href=\"/settings#google\"") && settings.contains("id=\"google\""));
     assert!(!settings.contains("Disconnect Google"));
     assert!(!settings.contains("Current password"));
-    assert_eq!(send(&app, "/auth/google", Some(""), &session).await.1[header::LOCATION], "/dashboard");
+    assert_eq!(send(&app, "/auth/google", Some(""), &session).await.1[header::LOCATION], "/library");
     // Completing an earlier anonymous flow must not replace a session acquired
     // in another tab while Google was open.
     let (path, browser) = start_flow(&app, "/auth/google", "", "").await;
     mock.claims.lock().await["sub"] = serde_json::json!("different-google-account");
     let (_, headers, _) = send(&app, &path, None, &format!("{browser}; {session}")).await;
-    assert_eq!(headers[header::LOCATION], "/dashboard");
+    assert_eq!(headers[header::LOCATION], "/library");
     assert!(headers.get_all(header::SET_COOKIE).iter().all(|h| !h.to_str().unwrap().starts_with("session=")));
     mock.claims.lock().await["sub"] = serde_json::json!("google-subject-123");
     mock.claims.lock().await["email"] = serde_json::json!("changed@gmail.com");
     let (path, browser) = start_flow(&app, "/auth/google", "", "").await;
-    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/dashboard");
+    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
     assert_eq!(users::find(&pool, row.id).await.unwrap().unwrap().email, "google-user@gmail.com");
 }
@@ -167,7 +167,7 @@ async fn callbacks_require_browser_state_and_are_single_use(pool: PgPool) {
         send(&app, &path.replace("state=", "state=wrong"), None, &browser).await.1[header::LOCATION],
         "/sign-in?google=failed"
     );
-    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/dashboard");
+    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/library");
     assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/sign-in?google=failed");
     let (path, browser) = start_flow(&app, "/auth/google", "", "").await;
     sqlx::query!("UPDATE social_login_flows SET expires_at = now() - interval '1 second'")
@@ -223,7 +223,7 @@ async fn existing_accounts_must_explicitly_link_and_keep_their_data(pool: PgPool
     assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/settings?google=linked");
     assert!(send(&app, "/settings?google=linked", None, &session).await.2.contains("next time you sign in"));
     let (path, browser) = start_flow(&app, "/auth/google", "", "").await;
-    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/dashboard");
+    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
     // A different account cannot steal the identity, even after its own password check.
     let other = users::sign_up(&pool, "other@example.com", "password123".into()).await.unwrap();
@@ -410,8 +410,8 @@ async fn simultaneous_first_signins_share_one_account(pool: PgPool) {
     let (path1, browser1) = start_flow(&app, "/auth/google", "", "").await;
     let (path2, browser2) = start_flow(&app, "/auth/google", "", "").await;
     let (one, two) = tokio::join!(send(&app, &path1, None, &browser1), send(&app, &path2, None, &browser2));
-    assert_eq!(one.1[header::LOCATION], "/dashboard");
-    assert_eq!(two.1[header::LOCATION], "/dashboard");
+    assert_eq!(one.1[header::LOCATION], "/library");
+    assert_eq!(two.1[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
 }
 
@@ -559,7 +559,7 @@ async fn github_signup_creates_a_passwordless_account_and_signs_back_in(pool: Pg
     assert!(page.contains("action=\"/auth/github\"") && page.contains("class=\"github-logo\""));
     let (path, browser) = start_github_flow(&app, "/auth/github", "", "").await;
     let (_, headers, _) = send(&app, &path, None, &browser).await;
-    assert_eq!(headers[header::LOCATION], "/dashboard");
+    assert_eq!(headers[header::LOCATION], "/library");
     assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
     let session = cookie(&headers, "session");
     let row = sqlx::query!("SELECT u.id, u.passwordless, i.subject FROM users u JOIN social_identities i ON i.user_id = u.id AND i.provider = 'github' WHERE u.email = 'octocat@example.com'")
@@ -574,7 +574,7 @@ async fn github_signup_creates_a_passwordless_account_and_signs_back_in(pool: Pg
     // A renamed login or changed email does not create a second account.
     *github.emails.lock().await = serde_json::json!([{"email": "new@example.com", "primary": true, "verified": true}]);
     let (path, browser) = start_github_flow(&app, "/auth/github", "", "").await;
-    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/dashboard");
+    assert_eq!(send(&app, &path, None, &browser).await.1[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
     // Without a deliverable verified primary email, a new GitHub user is sent to email signup.
     *github.user.lock().await = serde_json::json!({"id": 99});
@@ -603,7 +603,7 @@ async fn google_account_links_github_after_confirmation_and_signs_in_with_either
     // GitHub's email differs from the Google account's; the subject decides.
     let (path, browser) = start_github_flow(&app, "/auth/github", "", "").await;
     let (_, headers, _) = send(&app, &path, None, &browser).await;
-    assert_eq!(headers[header::LOCATION], "/dashboard");
+    assert_eq!(headers[header::LOCATION], "/library");
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM users").fetch_one(&pool).await.unwrap().n, 1);
     // With two providers, either can be disconnected after a confirmation.
     let settings = send(&app, "/settings", None, &session).await.2;

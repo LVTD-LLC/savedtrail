@@ -119,12 +119,10 @@ pub fn layout_with_metadata(
             body {
                 (navbar(state, &page))
                 main class="container" { (page.body) }
-                footer class="site-footer" {
+                @if page.user.is_none(){footer class="site-footer" {
                     div class="container footer-inner" {
                         span class="muted" {
                             "© " (legal::COMPANY) ". "
-                            // Optional attribution: remove this link if you prefer.
-                            a href=(attribution::URL) { (attribution::CREDIT) }
                         }
                         nav aria-label="Footer" {
                             @if cfg!(feature = "docs") { a class="muted" href="/docs" { "Docs" } }
@@ -141,7 +139,7 @@ pub fn layout_with_metadata(
                         }
                     }
                 }
-                script { (PreEscaped(THEME_TOGGLE)) }
+                } script { (PreEscaped(THEME_TOGGLE)) }
             }
         }
     }
@@ -197,22 +195,23 @@ fn account_avatar(state: &AppState, user: &User) -> Markup {
 }
 
 fn navbar(state: &AppState, page: &Page<'_>) -> Markup {
-    let dashboard_active = page.path == "/dashboard";
+    let library_active = page.path == "/library";
     html! {
         header class=(if page.user.is_some() { "site-header nav-account" } else { "site-header" }) {
             div class="container header-inner" {
-                a class="brand" href="/" { img class="brand-icon" src=(state.asset_url("favicon.svg")) alt=""; span { (SITE_NAME) } }
+                a class="brand" href=(if page.user.is_some() { "/library" } else { "/" }) { img class="brand-icon" src=(state.asset_url("favicon.svg")) alt=""; span { (SITE_NAME) } }
                 @if page.user.is_some() {
                     nav class="primary-nav" aria-label="Main navigation" {
-                        a class="nav-item" href="/dashboard" aria-current=[dashboard_active.then_some("page")] { "Dashboard" }
+                        a class="nav-item" href="/library" aria-current=[library_active.then_some("page")] { "Library" }
+                        a class="nav-item" href="/integrations" aria-current=[page.path.starts_with("/integrations").then_some("page")] { "Integrations" }
                     }
                 }
                 div class="header-actions" {
-                    nav class="resource-nav" aria-label="Resources" {
+                    @if page.user.is_none(){nav class="resource-nav" aria-label="Resources" {
                         @if cfg!(feature = "docs") { a class="nav-link" href="/docs" { "Docs" } }
                         @if cfg!(feature = "blog") { a class="nav-link" href="/blog" { "Blog" } }
                     }
-                    (account_actions(state, page))
+                    } (account_actions(state, page))
                 }
             }
         }
@@ -232,6 +231,9 @@ fn account_actions(state: &AppState, page: &Page<'_>) -> Markup {
                     }
                     div class="account-dropdown" {
                         div class="account-identity" { span { "Signed in as" } strong { (user.email) } }
+                        a href="/integrations" { "Integrations" }
+                        @if cfg!(feature="mcp"){a href="/integrations#agents" { "Connect an agent" }}
+                        @if cfg!(feature="docs"){a href="/docs" { "Docs" }}
                         @if user.is_admin {
                             a href="/admin" aria-current=[(page.path == "/admin").then_some("page")] { "Admin panel" }
                         }

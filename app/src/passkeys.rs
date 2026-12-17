@@ -94,7 +94,7 @@ pub async fn sign_in(
             let cookie: HeaderValue = routes::session_cookie(&state, &user).await?;
             #[cfg(feature = "posthog-product")]
             state.track(&user, "user signed in", json!({ "method": "passkey" }));
-            let mut response = reply(StatusCode::OK, json!({ "redirect": "/dashboard" }));
+            let mut response = reply(StatusCode::OK, json!({ "redirect": "/library" }));
             response.headers_mut().insert(header::SET_COOKIE, cookie);
             Ok(response)
         }

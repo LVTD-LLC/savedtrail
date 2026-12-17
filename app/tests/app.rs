@@ -78,14 +78,7 @@ async fn public_pages_render(pool: PgPool) {
                 body.contains(&format!("<meta name=\"generator\" content=\"{}\">", app::views::GENERATOR)),
                 "{path}"
             );
-            assert!(
-                body.contains(&format!(
-                    "<a href=\"{}\">{}</a>",
-                    app::views::attribution::URL,
-                    app::views::attribution::CREDIT
-                )),
-                "{path}"
-            );
+            assert!(body.contains("href=\"/privacy\""));
         }
     }
     let (status, _, _) = send(&app, get("/nope", None)).await;
@@ -110,7 +103,7 @@ async fn sitemap_lists_enabled_public_pages(pool: PgPool) {
     assert!(body.contains("<loc>http://test.local/terms</loc>"));
     assert!(body.contains("<loc>http://test.local/privacy</loc>"));
     assert!(!body.contains("untrusted.example"));
-    assert!(!body.contains("/dashboard"));
+    assert!(!body.contains("/library"));
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -225,7 +218,7 @@ async fn sitemap_normalizes_and_escapes_the_configured_url(pool: PgPool) {
 #[sqlx::test(migrations = "../migrations")]
 async fn dashboard_requires_sign_in(pool: PgPool) {
     let app = app(pool);
-    let (status, headers, _) = send(&app, get("/dashboard", None)).await;
+    let (status, headers, _) = send(&app, get("/library", None)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(headers[header::LOCATION], "/sign-in");
 }
@@ -234,7 +227,7 @@ async fn dashboard_requires_sign_in(pool: PgPool) {
 #[sqlx::test(migrations = "../migrations")]
 async fn without_auth_there_are_no_account_routes_or_links(pool: PgPool) {
     let app = app(pool);
-    for path in ["/sign-up", "/sign-in", "/verify-email", "/dashboard", "/settings", "/settings/two-factor", "/admin"] {
+    for path in ["/sign-up", "/sign-in", "/verify-email", "/library", "/settings", "/settings/two-factor", "/admin"] {
         assert_eq!(send(&app, get(path, None)).await.0, StatusCode::NOT_FOUND, "{path}");
     }
     for path in ["/sign-up", "/sign-in", "/sign-out", "/passkeys/sign-in/options"] {
@@ -242,7 +235,7 @@ async fn without_auth_there_are_no_account_routes_or_links(pool: PgPool) {
     }
     let (status, _, body) = send(&app, get("/", None)).await;
     assert_eq!(status, StatusCode::OK);
-    for link in ["href=\"/sign-up\"", "href=\"/sign-in\"", "href=\"/dashboard\""] {
+    for link in ["href=\"/sign-up\"", "href=\"/sign-in\"", "href=\"/library\""] {
         assert!(!body.contains(link), "{link}");
     }
     assert!(body.contains("Get in touch"));
@@ -316,20 +309,20 @@ async fn sign_up_sign_out_sign_in(pool: PgPool) {
     assert_eq!(verified.status(), StatusCode::SEE_OTHER);
     let cookie = session_cookie(verified.headers());
 
-    let (status, _, body) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (status, _, body) = send(&app, get("/library", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("ann@example.com"), "email is normalised: {body}");
 
     // Signed-in users are bounced away from the auth pages.
     let (status, headers, _) = send(&app, get("/sign-in", Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(headers[header::LOCATION], "/dashboard");
+    assert_eq!(headers[header::LOCATION], "/library");
 
     // Sign out revokes the session server-side, not just the cookie.
     let (status, headers, _) = send(&app, form("/sign-out", "", Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert!(headers[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
-    let (status, _, _) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (status, _, _) = send(&app, get("/library", Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
 
     // Sign in with the right password works, with the wrong one does not.
@@ -340,7 +333,7 @@ async fn sign_up_sign_out_sign_in(pool: PgPool) {
         send(&app, form("/sign-in", "email=ann%40example.com&password=correct-horse", None)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let cookie = session_cookie(&headers);
-    let (status, _, _) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (status, _, _) = send(&app, get("/library", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
 }
 
@@ -543,7 +536,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
         assert_eq!(headers[header::LOCATION], "/docs");
     }
     let (_, _, getting_started) = send(&app, get("/docs/getting-started", None)).await;
-    for path in ["/sign-up", "/sign-in", "/dashboard"] {
+    for path in ["/sign-up", "/sign-in", "/library"] {
         assert!(getting_started.contains(&format!("href=\"{path}\"")));
         // The guide describes accounts either way; the routes exist only with `auth`.
         assert_eq!(send(&app, get(path, None)).await.0 != StatusCode::NOT_FOUND, cfg!(feature = "auth"), "{path}");
@@ -749,7 +742,7 @@ async fn profile_pictures_upload_serve_replace_and_remove(pool: PgPool) {
     assert!(page.contains("Profile picture") && page.contains("enctype=\"multipart/form-data\""), "{page}");
     assert!(page.contains("action=\"/settings/avatar\"") && page.contains("name=\"image\""));
     assert!(page.contains("avatar-placeholder") && !page.contains("remove_avatar"));
-    let (_, _, dashboard) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (_, _, dashboard) = send(&app, get("/library", Some(&cookie))).await;
     assert!(dashboard.contains("<span class=\"account-avatar\" aria-hidden=\"true\">P</span>"));
 
     // Rejected uploads re-render the settings page with the reason; the bytes decide, not the name.
@@ -780,9 +773,9 @@ async fn profile_pictures_upload_serve_replace_and_remove(pool: PgPool) {
     let (_, _, page) = send(&app, get("/settings?saved=avatar", Some(&cookie))).await;
     assert!(page.contains("Your profile picture has been updated"));
     assert!(page.contains(&format!("<img class=\"avatar-preview\" src=\"/{key}\"")) && page.contains("remove_avatar"));
-    let (_, _, dashboard) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (_, _, dashboard) = send(&app, get("/library", Some(&cookie))).await;
     assert!(dashboard.contains(&format!("<img class=\"account-avatar\" src=\"/{key}\" alt=\"\"")), "{dashboard}");
-    let (_, _, other_dashboard) = send(&app, get("/dashboard", Some(&other_cookie))).await;
+    let (_, _, other_dashboard) = send(&app, get("/library", Some(&other_cookie))).await;
     assert!(!other_dashboard.contains("<img class=\"account-avatar\""));
 
     // Pictures are public, served with the sniffed type and cached for good.
@@ -867,7 +860,7 @@ async fn profile_pictures_use_the_bucket_and_its_public_url_when_configured(pool
     // Linked straight from the public URL, yet still served by the app when asked.
     let (_, _, page) = send(&app, get("/settings", Some(&cookie))).await;
     assert!(page.contains(&format!("src=\"https://files.example.com/{key}\"")), "{page}");
-    let (_, _, dashboard) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (_, _, dashboard) = send(&app, get("/library", Some(&cookie))).await;
     assert!(dashboard.contains(&format!("<img class=\"account-avatar\" src=\"https://files.example.com/{key}\"")));
     let response = app.clone().oneshot(get(&format!("/{key}"), None)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -894,7 +887,7 @@ async fn settings_save_and_clear_name_without_changing_another_account(pool: PgP
     assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
     assert_eq!(body.contains("Manage billing"), cfg!(feature = "stripe"));
     assert!(!body.contains("$999") && !body.contains("unlimited projects"));
-    assert!(send(&app, get("/dashboard", Some(&cookie))).await.2.contains("href=\"/settings\""));
+    assert!(send(&app, get("/library", Some(&cookie))).await.2.contains("href=\"/settings\""));
     let (status, headers, _) = send(
         &app,
         form(
@@ -1108,13 +1101,13 @@ async fn settings_deletion_blocks_pending_checkouts_and_nonterminal_subscription
 async fn account_navigation_and_appearance_match_enabled_features(pool: PgPool) {
     let (_, cookie) = settings_user(&pool, "owner@example.com").await;
     let app = app(pool);
-    let (_, _, dashboard) = send(&app, get("/dashboard", Some(&cookie))).await;
+    let (_, _, dashboard) = send(&app, get("/library", Some(&cookie))).await;
     let header = dashboard.split("<header").nth(1).unwrap().split("</header>").next().unwrap();
-    assert!(header.contains("href=\"/dashboard\" aria-current=\"page\""));
+    assert!(header.contains("href=\"/library\" aria-current=\"page\""));
     assert!(header.contains("Account menu") && header.contains("owner@example.com"));
     assert!(header.contains("href=\"/settings\"") && header.contains("action=\"/sign-out\""));
     assert_eq!(header.contains("href=\"/docs\""), cfg!(feature = "docs"));
-    assert_eq!(header.contains("href=\"/blog\""), cfg!(feature = "blog"));
+    assert!(header.contains("href=\"/integrations\""));
     let (_, _, settings) = send(&app, get("/settings", Some(&cookie))).await;
     assert!(settings.contains("href=\"/settings\" aria-current=\"page\""));
     for choice in ["light", "dark", "system"] {
@@ -1274,10 +1267,10 @@ async fn passkeys_are_added_in_settings_and_sign_users_in(pool: PgPool) {
     let assertion = authenticator.get_json("http://test.local", &options, user.id.as_bytes());
     let (status, headers, body) = send(&app, json_post("/passkeys/sign-in", &assertion, None)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap()["redirect"], "/dashboard");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap()["redirect"], "/library");
     let passkey_session = session_cookie(&headers);
     assert_ne!(passkey_session, cookie);
-    let (status, _, dashboard) = send(&app, get("/dashboard", Some(&passkey_session))).await;
+    let (status, _, dashboard) = send(&app, get("/library", Some(&passkey_session))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(dashboard.contains("owner@example.com"));
     // Replayed assertions fail: the challenge was consumed.
@@ -1364,7 +1357,7 @@ async fn admin_access_requires_live_role(pool: PgPool) {
     let (status, _, body) = send(&app, get("/admin", Some(&cookie))).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(!body.contains("private@example.com"));
-    assert!(!send(&app, get("/dashboard", Some(&cookie))).await.2.contains("href=\"/admin\""));
+    assert!(!send(&app, get("/library", Some(&cookie))).await.2.contains("href=\"/admin\""));
 
     app::admin::set_admin(&pool, " ADMIN@example.com ", true).await.unwrap();
     let (status, headers, body) = send(&app, get("/admin", Some(&cookie))).await;
@@ -1373,13 +1366,13 @@ async fn admin_access_requires_live_role(pool: PgPool) {
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
     assert!(body.contains("private@example.com"));
     assert!(body.contains("<td>Admin</td>"));
-    assert!(send(&app, get("/dashboard", Some(&cookie))).await.2.contains("href=\"/admin\""));
+    assert!(send(&app, get("/library", Some(&cookie))).await.2.contains("href=\"/admin\""));
     assert_eq!(send(&app, get("/admin", Some(&other_cookie))).await.0, StatusCode::FORBIDDEN);
     assert_eq!(send(&app, form("/admin", "is_admin=true", Some(&cookie))).await.0, StatusCode::METHOD_NOT_ALLOWED);
 
     app::admin::set_admin(&pool, &user.email, false).await.unwrap();
     assert_eq!(send(&app, get("/admin", Some(&cookie))).await.0, StatusCode::FORBIDDEN);
-    assert!(!send(&app, get("/dashboard", Some(&cookie))).await.2.contains("href=\"/admin\""));
+    assert!(!send(&app, get("/library", Some(&cookie))).await.2.contains("href=\"/admin\""));
     assert!(app::admin::set_admin(&pool, "missing@example.com", true).await.is_err());
     assert!(app::admin::set_admin(&pool, "invalid", true).await.is_err());
 }
@@ -1415,7 +1408,7 @@ async fn admin_role_cannot_be_set_by_signup_or_profile_forms(pool: PgPool) {
 async fn admin_link_is_only_in_the_account_dropdown_and_tracks_live_role(pool: PgPool) {
     let (user, cookie) = settings_user(&pool, "menu-admin@example.com").await;
     let app = app(pool.clone());
-    let paths = ["/", "/dashboard", "/settings", "/not-found"]
+    let paths = ["/integrations", "/library", "/settings", "/not-found"]
         .into_iter()
         .chain(cfg!(feature = "blog").then_some("/blog"))
         .chain(cfg!(feature = "docs").then_some("/docs"))
@@ -1622,7 +1615,7 @@ async fn api_keys_are_created_shown_once_limited_and_revoked(pool: PgPool) {
             .last_used_at
             .is_some()
     );
-    assert_eq!(send(&app, get("/dashboard", Some(&format!("session={token}")))).await.0, StatusCode::SEE_OTHER);
+    assert_eq!(send(&app, get("/library", Some(&format!("session={token}")))).await.0, StatusCode::SEE_OTHER);
     for bad in ["sr_0000", &token.replace("sr_", "xx_")] {
         assert_eq!(send(&app, bearer("/api/v1/me", Some(bad))).await.0, StatusCode::UNAUTHORIZED);
     }
@@ -1787,6 +1780,23 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
         call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":"example"}})))
             .await;
     assert_eq!(found["result"]["structuredContent"]["items"], items);
+    let text = found["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("https://example.com") && !text.contains("Theirs"));
+    let bad =
+        call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":12}}))).await;
+    assert_eq!(bad["result"]["isError"], true);
+    let (saved, _, _) = send(&app, form("/library", "title=Second&url=https://example.com/2", Some(&cookie))).await;
+    assert_eq!(saved, StatusCode::SEE_OTHER);
+    let (_, headers, first) = send(&app, bearer("/api/v1/items?source=manual&limit=1", Some(&key))).await;
+    assert_eq!(headers["x-next-page"], "2");
+    let first: serde_json::Value = serde_json::from_str(&first).unwrap();
+    let one = call(
+        &app,
+        rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"limit":1,"source":"manual"}})),
+    )
+    .await;
+    assert_eq!(one["result"]["structuredContent"]["items"], first);
+    assert_eq!(one["result"]["structuredContent"]["next_page"], 2);
 
     let (status, _, me) = send(&app, bearer("/api/v1/me", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);
@@ -1964,13 +1974,13 @@ async fn oauth_connects_an_agent_with_consent_and_rotating_tokens(pool: PgPool) 
     assert!(remembered.starts_with("oauth_continue=") && remembered.contains("HttpOnly"), "{remembered}");
     let continue_cookie = remembered.split(';').next().unwrap().to_owned();
     // Signed in (by any method), the dashboard sends the browser back to the request, once.
-    let (status, headers, _) = send(&app, get("/dashboard", Some(&format!("{cookie}; {continue_cookie}")))).await;
+    let (status, headers, _) = send(&app, get("/library", Some(&format!("{cookie}; {continue_cookie}")))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let location = headers[header::LOCATION].to_str().unwrap().to_owned();
     assert!(location.starts_with("/oauth/authorize?"), "{location}");
     assert_eq!(param(&query_pairs(&location), "client_id"), Some(client_id.as_str()));
     assert!(headers[header::SET_COOKIE].to_str().unwrap().contains("oauth_continue=; "), "cleared");
-    assert_eq!(send(&app, get("/dashboard", Some(&cookie))).await.0, StatusCode::OK);
+    assert_eq!(send(&app, get("/library", Some(&cookie))).await.0, StatusCode::OK);
 
     // 3. The consent page names the client and replays the request as hidden fields.
     let (status, headers, page) = send(&app, get(&location, Some(&cookie))).await;
@@ -2186,7 +2196,7 @@ async fn two_factor_is_enrolled_in_settings_and_required_at_sign_in(pool: PgPool
     // Pending enrolment does not change sign-in yet.
     let (status, headers, _) =
         send(&app, form("/sign-in", "email=owner%40example.com&password=correct-horse", None)).await;
-    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/dashboard"));
+    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/library"));
 
     // A wrong code keeps it pending; the right one turns it on and shows the recovery codes once.
     let (status, _, body) = send(&app, form("/settings/two-factor", "action=confirm&code=000000", Some(&cookie))).await;
@@ -2210,7 +2220,7 @@ async fn two_factor_is_enrolled_in_settings_and_required_at_sign_in(pool: PgPool
         send(&app, form("/sign-in", "email=owner%40example.com&password=correct-horse", None)).await;
     assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/sign-in/two-factor"));
     let challenge = challenge_cookie(&headers);
-    let (status, _, _) = send(&app, get("/dashboard", Some(&challenge))).await;
+    let (status, _, _) = send(&app, get("/library", Some(&challenge))).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "the challenge cookie is not a session");
     let (status, headers, _) = send(&app, get("/sign-in/two-factor", None)).await;
     assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/sign-in"));
@@ -2233,11 +2243,11 @@ async fn two_factor_is_enrolled_in_settings_and_required_at_sign_in(pool: PgPool
         form("/sign-in/two-factor", &format!("code={}+{}", &next_code[..3], &next_code[3..]), Some(&challenge)),
     )
     .await;
-    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/dashboard"));
+    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/library"));
     let cookies: Vec<String> = headers.get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().into()).collect();
     assert!(cookies.iter().any(|c| c.starts_with("two_factor=;") && c.contains("Max-Age=0")), "{cookies:?}");
     let session = cookies.iter().find(|c| c.starts_with("session=")).unwrap().split(';').next().unwrap().to_string();
-    let (status, _, dashboard) = send(&app, get("/dashboard", Some(&session))).await;
+    let (status, _, dashboard) = send(&app, get("/library", Some(&session))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(dashboard.contains("owner@example.com"));
     // The challenge was consumed with the session.
@@ -2253,7 +2263,7 @@ async fn two_factor_is_enrolled_in_settings_and_required_at_sign_in(pool: PgPool
     let recovery = codes[2].replace('-', "").to_uppercase();
     let (status, headers, _) =
         send(&app, form("/sign-in/two-factor", &format!("code={recovery}"), Some(&challenge))).await;
-    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/dashboard"));
+    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/library"));
     let (_, _, body) = send(&app, get("/settings/two-factor", Some(&cookie))).await;
     assert!(body.contains("7 of 8 left"), "{body}");
     let (_, headers, _) = send(&app, form("/sign-in", "email=owner%40example.com&password=correct-horse", None)).await;
@@ -2310,7 +2320,7 @@ async fn two_factor_is_enrolled_in_settings_and_required_at_sign_in(pool: PgPool
     assert_eq!(sqlx::query!("SELECT count(*) AS \"n!\" FROM recovery_codes").fetch_one(&pool).await.unwrap().n, 0);
     let (status, headers, _) =
         send(&app, form("/sign-in", "email=owner%40example.com&password=correct-horse", None)).await;
-    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/dashboard"));
+    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/library"));
     assert!(headers[header::SET_COOKIE].to_str().unwrap().starts_with("session="));
 }
 
@@ -2358,7 +2368,7 @@ async fn two_factor_setup_can_be_cancelled_and_passkeys_skip_the_code(pool: PgPo
     // A signed-in browser is sent away from the code page.
     let session = session_cookie(&headers);
     let (status, headers, _) = send(&app, get("/sign-in/two-factor", Some(&session))).await;
-    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/dashboard"));
+    assert_eq!((status, headers[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/library"));
 
     // Deleting the account removes the secret, the codes and any challenge in flight.
     send(&app, form("/sign-in", "email=owner%40example.com&password=correct-horse", None)).await;
@@ -2500,7 +2510,7 @@ async fn public_pages_have_linked_json_ld_and_private_pages_do_not(pool: PgPool)
     for path in [
         "/sign-in",
         "/sign-up",
-        "/dashboard",
+        "/library",
         "/settings",
         "/admin",
         "/missing",
@@ -2579,7 +2589,10 @@ async fn markdown_is_public_while_browser_navigation_stays_personalized(pool: Pg
     let token = app_auth::sessions::create(&pool, user.id, time::Duration::days(1)).await.unwrap();
     let cookie = format!("session={token}");
     let router = app(pool);
-    let (_, _, html) = send(&router, get("/", Some(&cookie))).await;
+    let (status, headers, _) = send(&router, get("/", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/library");
+    let (_, _, html) = send(&router, get("/library", Some(&cookie))).await;
     assert!(html.contains("markdown-private@example.com"));
     let (_, _, anonymous) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;
@@ -2848,4 +2861,32 @@ async fn rejected_passkey_assertions_leave_sessions_and_credential_state_unchang
             .unwrap(),
         Some(2)
     );
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn library_first_navigation_and_search(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "reader@example.com").await;
+    let app = app(pool);
+    for path in ["/", "/dashboard"] {
+        let (status, headers, _) = send(&app, get(path, Some(&cookie))).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(headers[header::LOCATION], "/library");
+    }
+    assert_eq!(send(&app, get("/integrations", None)).await.0, StatusCode::SEE_OTHER);
+    for i in 1..=3 {
+        let body = format!("title=Rust+Notes+{i}&url=https://example.com/{i}");
+        assert_eq!(send(&app, form("/library", &body, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    }
+    let (_, _, library) = send(&app, get("/library?q=EXAMPLE+rust&source=manual&limit=2", Some(&cookie))).await;
+    assert_eq!(library.matches("Rust Notes").count(), 2);
+    assert!(library.contains("Next") && library.contains("Add integration"));
+    assert!(!library.contains("Member since") && !library.contains("action=\"/integrations/import\""));
+    let (_, _, second) = send(&app, get("/library?q=rust&limit=2&page=2", Some(&cookie))).await;
+    assert_eq!(second.matches("Rust Notes").count(), 1);
+    let (_, _, filtered) = send(&app, get("/library?source=github", Some(&cookie))).await;
+    assert!(!filtered.contains("Rust Notes"));
+    let (_, _, integrations) = send(&app, get("/integrations", Some(&cookie))).await;
+    assert!(integrations.contains("GitHub stars") && integrations.contains("Raindrop"));
+    assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
 }

@@ -30,7 +30,7 @@ struct Tokens {
 fn retry() -> AppError {
     AppError::Status(
         StatusCode::BAD_REQUEST,
-        "Raindrop connection unavailable. Return to your library and reconnect.".into(),
+        "Raindrop connection unavailable. Return to Integrations and reconnect.".into(),
     )
 }
 impl Client {
@@ -174,7 +174,7 @@ pub async fn callback(
     Query(query): Query<Callback>,
 ) -> Result<Response, AppError> {
     let redirect = |path: &str| Redirect::to(path).into_response();
-    let failed = || redirect("/library?raindrop=failed");
+    let failed = || redirect("/integrations?raindrop=failed");
     let Some(token) = query.state else { return Ok(failed()) };
     let client = state.raindrop.as_ref().ok_or_else(retry)?;
     let hash = Sha256::digest(token).to_vec();
@@ -190,26 +190,26 @@ pub async fn callback(
         return Ok(failed());
     }
     if query.error.is_some() {
-        return Ok(redirect("/library?raindrop=denied"));
+        return Ok(redirect("/integrations?raindrop=denied"));
     }
     let Some(code) = query.code.filter(|s| !s.is_empty() && s.len() <= 4096) else { return Ok(failed()) };
     let Ok(tokens) = client.exchange(Some(&code), "").await else {
         tracing::warn!("Raindrop token exchange failed");
-        return Ok(redirect("/library?raindrop=exchange"));
+        return Ok(redirect("/integrations?raindrop=exchange"));
     };
     let sealed = client.seal(user.id, &tokens)?;
     let result=sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) SELECT user_id,$2,now()+$3::bigint * interval '1 second' FROM sessions WHERE token_hash=$1 AND user_id=$4 AND expires_at>now() ON CONFLICT(user_id) DO UPDATE SET sealed=excluded.sealed,expires_at=excluded.expires_at",session_hash,sealed,tokens.expires_in,user.id).execute(&state.pool).await?;
     if result.rows_affected() != 1 {
         return Ok(failed());
     }
-    Ok(redirect("/library?raindrop=connected"))
+    Ok(redirect("/integrations?raindrop=connected"))
 }
 pub async fn disconnect(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Redirect, AppError> {
     sqlx::query!("WITH cancelled AS (DELETE FROM raindrop_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM raindrop_connections WHERE user_id=$1",user.id).execute(&state.pool).await?;
-    Ok(Redirect::to("/library?raindrop=disconnected"))
+    Ok(Redirect::to("/integrations?raindrop=disconnected"))
 }
 pub async fn access(state: &SharedState, user: Uuid) -> Result<String, AppError> {
     let client = state.raindrop.as_ref().ok_or_else(retry)?;
@@ -300,7 +300,7 @@ mod tests {
             let token = url.query_pairs().find(|p| p.0 == "state").unwrap().1;
             let path = format!("/integrations/raindrop/callback?{params}&state={token}");
             let res = call(&app, "GET", &path, &first).await;
-            assert_eq!(res.headers()[header::LOCATION], format!("/library?raindrop={notice}"));
+            assert_eq!(res.headers()[header::LOCATION], format!("/integrations?raindrop={notice}"));
             assert!(access(&state, owner).await.is_err());
         }
         let start = call(&app, "POST", "/integrations/raindrop/connect", &first).await;
@@ -312,7 +312,7 @@ mod tests {
         for (session, result) in [(&other, "failed"), (&first, "connected"), (&first, "failed")] {
             let response = call(&app, "GET", &path, session).await;
             assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
-            assert_eq!(response.headers()[header::LOCATION], format!("/library?raindrop={result}"));
+            assert_eq!(response.headers()[header::LOCATION], format!("/integrations?raindrop={result}"));
         }
         let row = sqlx::query!("SELECT sealed FROM raindrop_connections WHERE user_id=$1", owner)
             .fetch_one(&pool)

@@ -81,7 +81,7 @@ async fn pending_cannot_sign_in_then_code_is_single_use_and_browser_bound(pool: 
     );
     let dashboard = app
         .clone()
-        .oneshot(Request::get("/dashboard").header(header::COOKIE, &c).body(Body::empty()).unwrap())
+        .oneshot(Request::get("/library").header(header::COOKIE, &c).body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(dashboard.headers()[header::LOCATION], "/sign-in");

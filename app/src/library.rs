@@ -8,22 +8,99 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Search {
-    #[serde(default)]
     pub q: String,
-    pub raindrop: Option<String>,
+    pub source: String,
+    pub limit: Option<u32>,
+    pub page: Option<u32>,
 }
 
-#[derive(sqlx::FromRow, Serialize)]
+#[derive(Serialize)]
+#[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
 pub struct Item {
     pub title: String,
     pub url: String,
     pub source: String,
+    #[serde(with = "time::serde::rfc3339")]
+    #[cfg_attr(feature="api",schema(value_type=String,format=DateTime))]
+    pub saved_at: time::OffsetDateTime,
 }
 
-pub async fn search(state: &SharedState, owner: Uuid, q: &str) -> Result<Vec<Item>, sqlx::Error> {
-    sqlx::query_as("SELECT title,url,source FROM saved_items WHERE user_id=$1 AND strpos(lower(title || ' ' || url || ' ' || source), lower($2)) > 0 ORDER BY saved_at DESC,url LIMIT 100")
-        .bind(owner).bind(q.trim()).fetch_all(&state.pool).await
+pub struct Results {
+    pub items: Vec<Item>,
+    pub page: u32,
+    pub next_page: Option<u32>,
+}
+
+impl Search {
+    fn link(&self, source: &str, page: u32) -> String {
+        let mut url = reqwest::Url::parse("https://savedtrail.com/library").expect("static URL");
+        {
+            let mut query = url.query_pairs_mut();
+            if !self.q.is_empty() {
+                query.append_pair("q", &self.q);
+            }
+            if !source.is_empty() {
+                query.append_pair("source", source);
+            }
+            if let Some(size) = self.limit {
+                query.append_pair("limit", &size.to_string());
+            }
+            if page > 1 {
+                query.append_pair("page", &page.to_string());
+            }
+        }
+        match url.query() {
+            Some(q) if !q.is_empty() => format!("/library?{q}"),
+            _ => "/library".into(),
+        }
+    }
+}
+
+// One search contract for the browser, REST and MCP. Match words across fields,
+// in any order. Never interpret a user's punctuation as SQL wildcards.
+pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_limit: u32) -> Result<Results, AppError> {
+    let limit = query.limit.unwrap_or(default_limit);
+    let page = query.page.unwrap_or(1);
+    let source = query.source.to_ascii_lowercase();
+    let terms: Vec<String> = query.q.split_whitespace().map(str::to_owned).collect();
+    if !(1..=100).contains(&limit)
+        || page == 0
+        || page == u32::MAX
+        || query.q.len() > 1024
+        || terms.len() > 32
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop")
+    {
+        return Err(AppError::Status(
+            StatusCode::BAD_REQUEST,
+            "Use up to 32 words (1024 bytes), source github, raindrop or manual, limit 1–100 and page starting at 1."
+                .into(),
+        ));
+    }
+    let offset = i64::from(page - 1) * i64::from(limit);
+    let mut items = sqlx::query_as!(
+        Item,
+        r#"
+        SELECT title, url, source, saved_at FROM saved_items
+        WHERE user_id = $1 AND ($2 = '' OR lower(source) = $2)
+          AND NOT EXISTS (
+            SELECT FROM unnest($3::text[]) AS term
+            WHERE strpos(lower(title || ' ' || url || ' ' || source), lower(term)) = 0
+          )
+        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5
+        "#,
+        owner,
+        source,
+        &terms,
+        i64::from(limit) + 1,
+        offset
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let next_page = (items.len() > limit as usize).then_some(page + 1);
+    items.truncate(limit as usize);
+    Ok(Results { items, page, next_page })
 }
 
 #[derive(Deserialize)]
@@ -58,100 +135,185 @@ pub async fn save(
     Ok(Redirect::to("/library"))
 }
 
+fn symbol(source: &str) -> maud::Markup {
+    match source {
+        "GitHub" => views::pages::github_logo(),
+        "Raindrop" => {
+            html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {} }}
+        }
+        _ => {
+            html! {svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" {path d="M5 3h14v18l-7-5-7 5z" {}}}
+        }
+    }
+}
 pub async fn page(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
-    Query(search_term): Query<Search>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<Search>,
 ) -> Result<Response, AppError> {
-    let items = search(&state, user.id, &search_term.q).await?;
+    #[cfg(feature = "posthog")]
+    crate::analytics::record_user(&user);
+    #[cfg(feature = "api")]
+    if let Some(resume) = crate::oauth_server::resume(&headers, state.cfg.secure_cookies()) {
+        return Ok(resume);
+    }
+    #[cfg(not(feature = "api"))]
+    let _ = headers;
+    let results = search(&state, user.id, &query, 30).await?;
+    let total = sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM saved_items WHERE user_id=$1"#, user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let body = html! {
+        section class="workspace" {
+            div class="work-head" {
+                h1 { "Library" sup { (total) } }
+                a class="btn btn-primary" href="/integrations" { span aria-hidden="true" { "+" } "Add integration" }
+            }
+            form class="lookup" role="search" method="get" action="/library" {
+                svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" { circle cx="10" cy="10" r="7" {} path d="m15 15 6 6" {} }
+                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search titles, URLs or sources" value=(query.q) maxlength="1024";
+                @if !query.source.is_empty(){input type="hidden" name="source" value=(query.source);}
+                @if !query.q.is_empty(){a href=(Search::default().link(&query.source,1)) aria-label="Clear search" { "×" }}
+                button type="submit" { "Search" }
+            }
+            div class="tools-row" {
+                nav aria-label="Filter by source" {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("manual","Manual")] {
+                        a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
+                    }
+                }
+                details class="quick-save" {
+                    summary { "+ Save link" }
+                    form class="form" method="post" action="/library" {
+                        label { "URL" input required type="url" name="url" maxlength="1800" placeholder="https://"; }
+                        label { "Title" input required name="title" maxlength="500" placeholder="Link title"; }
+                        button class="btn btn-primary" { "Save link" }
+                    }
+                }
+            }
+            @if results.items.is_empty(){
+                div class="blank" {
+                    @if total==0 {
+                        (symbol("Manual"))
+                        h2 { "Your first bookmark goes here." }
+                        p { "Save a link above or import bookmarks from Raindrop and GitHub." }
+                        a href="/integrations" { "Choose a source →" }
+                    } @else {
+                        h2 { "No bookmarks found." }
+                        a href="/library" { "Clear search and filters" }
+                    }
+                }
+            } @else {
+                ul class="entries" {
+                    @for item in &results.items {
+                        li { a href=(item.url) target="_blank" rel="noopener noreferrer" {
+                            span class="origin" { (symbol(&item.source)) }
+                            span class="entry-text" { strong { (item.title) } small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) } }
+                            span class="entry-source" { (item.source) }
+                            time datetime=(item.saved_at.date()) { (views::short_date(item.saved_at)) }
+                            span class="out" aria-hidden="true" { "↗" }
+                        } }
+                    }
+                }
+            }
+            @if results.page>1 || results.next_page.is_some(){
+                nav class="pager" aria-label="Bookmark pages" {
+                    @if results.page>1 {a href=(query.link(&query.source,results.page-1)) { "← Previous" }}
+                    span { "Page " (results.page) }
+                    @if let Some(next)=results.next_page {a href=(query.link(&query.source,next)) { "Next →" }}
+                }
+            }
+            @if cfg!(feature="mcp"){a class="agent-jump" href="/integrations#agents" { "Search with your agent →" }}
+        }
+    };
+    Ok(crate::routes::html(
+        StatusCode::OK,
+        views::layout(&state, views::Page { title: "Library", path: "/library", user: Some(&user), body }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct Notice {
+    raindrop: Option<String>,
+}
+pub async fn integrations(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    Query(notice): Query<Notice>,
+) -> Result<Response, AppError> {
     let connected = state.raindrop.is_some()
         && sqlx::query_scalar!("SELECT user_id FROM raindrop_connections WHERE user_id=$1", user.id)
             .fetch_optional(&state.pool)
             .await?
             .is_some();
+    let site = state.cfg.site_url.trim_end_matches('/');
     let body = html! {
-        section class="page library" {
-            h1 { "Your library" }
-            @match search_term.raindrop.as_deref() {
+        section class="workspace integrations" {
+            div class="work-head" { h1 { "Integrations" } a href="/library" { "← Library" } }
+            @match notice.raindrop.as_deref() {
                 Some("failed") => div class="alert" role="alert" { "We couldn’t verify the Raindrop sign-in. Start again in this browser." },
-                Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. You can try connecting again." },
-                Some("exchange") => div class="alert" role="alert" { "We couldn’t get an access token from Raindrop. Please try connecting again." },
-                Some("connected") if connected => div class="alert" role="status" { "Raindrop connected. Choose a page below to import bookmarks." },
-                Some("disconnected") if !connected => div class="alert" role="status" { "Raindrop disconnected. Imported links remain in your library." },
+                Some("denied") => div class="alert" role="alert" { "Raindrop did not grant access. Try connecting again." },
+                Some("exchange") => div class="alert" role="alert" { "We couldn’t get an access token from Raindrop. Try connecting again." },
+                Some("connected") if connected => div class="alert" role="status" { "Raindrop connected. Import your first page below." },
+                Some("disconnected") if !connected => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
                 _ => {}
             }
-            form class="form lib-search" role="search" method="get" action="/library" {
-                input type="search" name="q" aria-label="Search saved links" placeholder="Search by title, URL or source" value=(search_term.q);
-                button class="btn btn-primary" { "Search" }
-            }
-            @if items.is_empty() {
-                div class="lib-empty" {
-                    @if search_term.q.trim().is_empty() {
-                        strong { "No links saved yet" }
-                        p { "Import bookmarks below or " a href="#save-link" { "save your first link" } "." }
-                    } @else {
-                        strong { "No matching links" }
-                        p { "Try another search or " a href="/library" { "clear the search" } "." }
-                    }
-                }
-            } @else {
-                ul class="lib-links" {
-                    @for item in items {
-                        li {
-                            a href=(item.url) { (item.title) span { (item.url) } }
-                            small { (item.source) }
-                        }
-                    }
-                }
-            }
-            h2 { "Import bookmarks" }
-            p class="muted" { "Import up to 50 links per page. Already saved links are skipped." }
-            div class="lib-sources" {
-                form class="form lib-source" method="post" action="/library/import" {
-                    h3 { (views::pages::github_logo()) "GitHub stars" }
-                    input type="hidden" name="provider" value="github";
-                    div class="lib-fields" {
-                        label { "Public username" input required type="text" name="credential" autocomplete="off" placeholder="octocat"; }
-                        label { "Page" input type="number" min="1" value="1" required name="page"; }
-                    }
-                    p { "Public stars only. No sign-in needed." }
-                    button class="btn btn-block" { "Import GitHub stars" }
-                }
-                div class="form lib-source" {
-                    h3 { "Raindrop" }
-                    @if connected {
-                        form class="form" method="post" action="/library/import" {
+            h2 { "Bookmark sources" }
+            p { "Import up to 50 at a time. Already saved links are skipped." }
+            div class="connection" {
+                div { h3 { (symbol("Raindrop")) "Raindrop" } p { @if connected {"Connected · Import on demand"} @else {"Bring in your saved bookmarks."} } }
+                @if connected {
+                    div class="source-actions" {
+                        form class="form" method="post" action="/integrations/import" {
                             input type="hidden" name="provider" value="raindrop";
                             label { "Page" input type="number" min="1" value="1" required name="page"; }
-                            button class="btn btn-block" { "Import Raindrop bookmarks" }
+                            button class="btn btn-primary" { "Import" }
                         }
-                        form method="post" action="/integrations/raindrop/disconnect" {
-                            button class="btn btn-block" { "Disconnect Raindrop" }
-                        }
-                    } @else if state.raindrop.is_some() {
-                        p { "Connect once, then import bookmarks when you choose. We never edit your Raindrop collection." }
-                        form method="post" action="/integrations/raindrop/connect" {
-                            button class="btn btn-primary btn-block" { "Connect Raindrop" }
-                        }
-                    } @else {
-                        p { "Raindrop is not configured." }
+                        form method="post" action="/integrations/raindrop/disconnect" { button class="btn" { "Disconnect" } }
                     }
+                } @else if state.raindrop.is_some(){
+                    form method="post" action="/integrations/raindrop/connect" {button class="btn btn-primary" { "Connect Raindrop" }}
+                } @else {span { "Not configured" }}
+            }
+            div class="connection" {
+                div { h3 { (symbol("GitHub")) "GitHub stars" } p { "Public profiles only. No sign-in needed." } }
+                form class="form" method="post" action="/integrations/import" {
+                    input type="hidden" name="provider" value="github";
+                    label { "Username" input required name="credential" maxlength="39" autocomplete="off" placeholder="octocat"; }
+                    label { "Page" input type="number" min="1" value="1" required name="page"; }
+                    button class="btn btn-primary" { "Import" }
                 }
             }
-            h2 { "Save a link" }
-            form class="form lib-save" method="post" action="/library" {
-                label { "Title" input id="save-link" required name="title" maxlength="500" placeholder="Link title"; }
-                label { "URL" input required type="url" name="url" maxlength="1800" placeholder="https://example.com"; }
-                button class="btn btn-primary" { "Save link" }
+            @if cfg!(feature="api"){
+                section id="agents" {
+                    h2 { "Agent access" }
+                    p { "Ask your agent to find a link by topic, domain or source." }
+                    @if cfg!(feature="mcp"){
+                        div class="connection" {
+                            div { h3 { "MCP" } p { "Add this server to your agent and sign in with SavedTrail." } }
+                            div class="endpoint" {code { (site) "/mcp" } button class="btn" type="button" data-copy="mcp" { "Copy URL" } }
+                        }
+                    }
+                    div class="connection" {
+                        div { h3 { "REST API" } p { "Send a bearer token with GET requests." } }
+                        div class="endpoint" { code { (site) "/api/v1/items" } a class="btn" href="/settings#api-keys" { "API keys" } }
+                    }
+                    div class="example" {
+                        strong { "Try asking" }
+                        p { "“Which Rust repositories did I star on GitHub? Give me the links.”" }
+                        @if cfg!(feature="docs"){ @if cfg!(feature="mcp"){ a href="/docs/mcp" { "MCP guide ↗" } } a href="/docs/api" { "API guide ↗" } }
+                    }
+                }
+                script defer src=(state.asset_url("integrations.js")) {}
             }
         }
     };
     Ok(crate::routes::html(
         StatusCode::OK,
-        views::layout(&state, views::Page { title: "Your library", path: "/library", user: Some(&user), body }),
+        views::layout(&state, views::Page { title: "Integrations", path: "/integrations", user: Some(&user), body }),
     ))
 }
-
 #[derive(Deserialize)]
 pub struct ImportPage {
     provider: String,
@@ -176,7 +338,7 @@ pub async fn import_page(
     if !response.status().is_success() {
         let message = match (source, response.status().as_u16()) {
             ("GitHub", 404) => "GitHub user not found. Enter the username without @.",
-            ("Raindrop", 401 | 403) => "Raindrop access expired. Disconnect and reconnect in your library.",
+            ("Raindrop", 401 | 403) => "Raindrop access expired. Disconnect and reconnect in Integrations.",
             (_, 429) | ("GitHub", 403) => "Import limit reached. Try again later.",
             _ => "The source declined this request. Check your details and retry.",
         };
@@ -185,7 +347,7 @@ pub async fn import_page(
     let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
     let (added, count) = store_page(&state.pool, user.id, source, &data).await?;
     let body = html! {
-        section class="page library" {
+        section class="page workspace" {
             h1 { (source) " import" }
             div class="alert" role="status" {
                 @if count == 0 {
@@ -197,14 +359,25 @@ pub async fn import_page(
                     @if count == 50 { p { "Continue with page " (input.page.saturating_add(1)) " for older bookmarks." } }
                 }
             }
-            a class="btn btn-primary" href="/library" { "Back to library" }
+            div class="source-actions" {
+                a class="btn btn-primary" href="/library" { "View library" }
+                @if count==50 && input.page<u32::MAX {
+                    form method="post" action="/integrations/import" {
+                        input type="hidden" name="provider" value=(input.provider);
+                        @if source=="GitHub" { input type="hidden" name="credential" value=(input.credential); }
+                        input type="hidden" name="page" value=(input.page+1);
+                        button class="btn" { "Import next page" }
+                    }
+                }
+                a href="/integrations" { "Integrations" }
+            }
         }
     };
     Ok(crate::routes::html(
         StatusCode::OK,
         views::layout(
             &state,
-            views::Page { title: "Import results", path: "/library/import", user: Some(&user), body },
+            views::Page { title: "Import results", path: "/integrations/import", user: Some(&user), body },
         ),
     ))
 }

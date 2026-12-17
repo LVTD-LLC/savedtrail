@@ -10,7 +10,7 @@ pub fn page(accounts: &[Account], next: Option<Uuid>, paginated: bool) -> Markup
                     h1 { "Admin" }
                     p class="lede" { "An overview of " (super::SITE_NAME) " accounts." }
                 }
-                a class="btn" href="/dashboard" { "Back to dashboard" }
+                a class="btn" href="/library" { "Back to library" }
             }
             h2 { "Users" }
             p class="muted admin-description" { "Showing up to 50 accounts per page, newest first." }
