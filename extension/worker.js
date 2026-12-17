@@ -1,3 +1,22 @@
+importScripts('model.js');
+
+// Content scripts may submit X permalinks only. Never return library data
+// to the source tab or allow edit fields through this channel.
+function historyItems(sender, posts) {
+    if (!sender.tab || sender.frameId !== 0 ||
+        !/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/bookmarks(?:\/|[?#]|$)/.test(sender.url) ||
+        !Array.isArray(posts) || !posts.length || posts.length > 10) return null;
+    const items = [];
+    for (const post of posts) {
+        const url = postLink(post?.url);
+        if (!url || typeof post.text !== 'string' || post.text.length > 10000) return null;
+        const author = url.split('/')[3];
+        const label = author === 'i' ? 'X' : 'X · @' + author;
+        items.push(prepare({url, title: label + ' — ' + (post.text || url.split('/').pop()), context: post.text}));
+    }
+    return items;
+}
+
 // Chrome attaches the signed-in session for this permitted host. Never read
 // cookies or forward the bookmark to a sign-in or other redirect target.
 async function submit(fields) {
@@ -19,17 +38,20 @@ async function submit(fields) {
 // should not drop the last keystroke or let an older save finish last.
 let writes = Promise.resolve();
 const latest = new Map();
-chrome.runtime.onMessage.addListener(({items, editId}, sender, respond) => {
-    if (sender.url !== chrome.runtime.getURL('review.html') ||
-        !Array.isArray(items) || !items.length || items.length > 20) return;
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    const popup = sender.url === chrome.runtime.getURL('review.html');
+    const {editId} = message;
+    if (!popup && editId !== undefined) return;
+    const items = popup ? message.items : historyItems(sender, message.history);
+    if (!Array.isArray(items) || !items.length || items.length > 20) return;
     function enqueue() {
         writes = writes.then(async () => {
             const saved = [];
             try {
                 for (const fields of items) saved.push(await submit(fields));
-                respond({saved});
+                respond(popup ? {saved} : {confirmed:saved.length});
             } catch (error) {
-                respond({saved, error:error.message});
+                respond(popup ? {saved, error:error.message} : {confirmed:saved.length});
             }
         }).catch(() => {}); // The popup may already be closed.
     }

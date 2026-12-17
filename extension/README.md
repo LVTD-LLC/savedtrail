@@ -8,11 +8,15 @@ developer account, API key or X password required.
 - On an HTTP(S) page click SavedTrail or use Alt+Shift+S (Option+Shift+S on Mac) to save immediately. Remap at `chrome://extensions/shortcuts`. Highlight a passage
   first to include it as context. Chrome restricts injection on some sites.
 - On a single X post the extension prefers the matching post over replies.
-- On https://x.com/i/bookmarks or in a folder, drag to highlight text across
-  up to 20 rendered posts and invoke SavedTrail. Expand long posts first.
-  This is selection capture, not automatic sync, scrolling or archive export.
-  Check the saved list: X can remove off-screen posts or change its markup.
-  Media, threads, folder membership and original bookmark dates aren't imported.
+- On https://x.com/i/bookmarks or a folder, clear your selection and click
+  **Start bookmark import**. Scroll through the posts you want. Finish and
+  wait for pending writes before leaving the page. Retry after a failed save.
+  The confirmed count includes existing links. Repeated URLs preserve notes.
+  This only saves posts rendered in view. Fast scrolling can miss posts.
+  Expand long posts first; context is capped at 4,000 characters. No media
+  files, thread expansion, folders, original bookmark dates or background sync.
+  To save specific posts instead, highlight text across up to 20 posts and
+  invoke SavedTrail. No X API access or extra permissions are requested.
 - No confirmation step. The popup shows the saved title and context.
   Titles are clipped to 500 UTF-8 bytes, context to 4,000 characters.
   Reopening a saved URL restores the existing title and notes. Edit either

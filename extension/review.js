@@ -65,6 +65,28 @@ async function start() {
     try {
         const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
         const items = await capture(tab);
+        if (!items.length) {
+            footer.textContent = 'Saves visible posts immediately. Expand long posts before starting. Finish when done.';
+            const info = document.createElement('p');
+            info.textContent = 'Save X bookmarks as you scroll, including visible text and post links. No X password or API key needed.';
+            const button = document.createElement('button');
+            button.textContent = 'Start bookmark import';
+            button.onclick = async () => {
+                button.disabled = true;
+                try {
+                    const [frame] = await chrome.scripting.executeScript({
+                        target:{tabId:tab.id}, files:['model.js','history.js']
+                    });
+                    if (!frame?.result) throw new Error();
+                    window.close();
+                } catch {
+                    footer.textContent = 'Open X Bookmarks and try again.';
+                    button.disabled = false;
+                }
+            };
+            main.append(info, button);
+            return;
+        }
         if (items.length > 1) footer.textContent = 'Saving ' + items.length + ' bookmarks…';
         const {saved, error} = await chrome.runtime.sendMessage({items});
         if (error) throw new Error('Saved ' + saved.length + ' of ' + items.length + '. ' + error);
