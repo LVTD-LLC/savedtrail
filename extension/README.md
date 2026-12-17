@@ -39,7 +39,7 @@ developer account, API key or X password required.
   Titles are clipped to 500 UTF-8 bytes, context to 4,000 characters.
   Reopening a saved URL restores the existing title and notes. Edit either
   field to autosave it; clearing context removes the note. Wait for Saved
-  before closing if you need confirmation. New links appear under Manual.
+  before closing if you need confirmation. X posts appear under X. Other new links appear under Manual.
   If prompted to sign in, return to the original page and try again.
 
 The toolbar action grants access to the current tab. A full backfill also

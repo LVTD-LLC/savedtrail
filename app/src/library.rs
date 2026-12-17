@@ -92,11 +92,11 @@ pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_li
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
-        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube")
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
-            "Use up to 32 words (1024 bytes), source github, raindrop, youtube or manual, limit 1–100 and page starting at 1."
+            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x or manual, limit 1–100 and page starting at 1."
                 .into(),
         ));
     }
@@ -222,8 +222,9 @@ pub async fn capture(
     let item = sqlx::query_as!(
         Details,
         "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at)
-         VALUES ($1,$2,$3,'Manual',$4,$7,COALESCE($8,now()))
+         VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()))
          ON CONFLICT(user_id,url) DO UPDATE SET
+         source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,
          saved_at=LEAST(saved_items.saved_at, EXCLUDED.saved_at),
          title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
          context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,
@@ -251,9 +252,10 @@ pub async fn save(
 ) -> Result<Redirect, AppError> {
     let (url, title, context) = validate_bookmark(&input.url, &input.title, input.context.as_deref())?;
     sqlx::query!(
-        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,'Manual',$4)
+        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,capture_source($2),$4)
         ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,
-        source=CASE WHEN saved_items.source='YouTube' THEN 'Manual' ELSE saved_items.source END,
+        source=CASE WHEN saved_items.source='YouTube' OR EXCLUDED.source='X'
+                    THEN EXCLUDED.source ELSE saved_items.source END,
         context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
         user.id,
         url.as_str(),
@@ -293,6 +295,9 @@ pub async fn annotate(
 pub(crate) fn symbol(source: &str) -> maud::Markup {
     match source {
         "GitHub" => views::pages::github_logo(),
+        "X" => {
+            html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {path fill-rule="evenodd" d="M2 3h6.5l4.8 6.5L19 3h2.6l-7.1 8.1L22 21h-6.5l-5.3-7L4 21H1.5l7.5-8.6ZM5.5 4.7l10.9 14.6h2.1L7.6 4.7Z" {}}}
+        }
         "YouTube" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path fill-rule="evenodd" d="M5 4H19Q23 4 23 8V16Q23 20 19 20H5Q1 20 1 16V8Q1 4 5 4 M10 8V16L17 12Z" {} }}
         }
@@ -337,7 +342,7 @@ pub async fn page(
             }
             div class="tools-row" {
                 nav aria-label="Filter by source" {
-                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("manual","Manual")] {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("manual","Manual")] {
                         a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
                     }
                 }
