@@ -98,6 +98,11 @@ use crate::grant::Client;
 use maud::{Markup, html};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+const SHORTS: &str = "YS";
+fn with_shorts(mut choices: Choices) -> Choices {
+    choices.insert(SHORTS.into(), "Saved Shorts".into());
+    choices
+}
 type Choices = BTreeMap<String, String>;
 
 async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &str)]) -> Result<Value, AppError> {
@@ -114,7 +119,7 @@ async fn list(client: &Client, token: &str, resource: &str, params: &[(&str, &st
         .await
         .map_err(|_| retry())?;
     if !response.status().is_success() {
-        return Err(retry());
+        return Err(AppError::Status(response.status(), "YouTube request failed.".into()));
     }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| retry())? {
@@ -143,7 +148,7 @@ async fn playlists(client: &Client, token: &str) -> Result<Choices, AppError> {
                 options.insert(id.to_owned(), title.replace('\0', ""));
             }
         }
-        let Some(next) = body["nextPageToken"].as_str() else { return Ok(options) };
+        let Some(next) = body["nextPageToken"].as_str() else { return Ok(with_shorts(options)) };
         cursor = next.to_owned();
     }
     Err(retry())
@@ -160,6 +165,12 @@ pub async fn panel(
             .fetch_optional(&state.pool)
             .await?;
     Ok(html! {
+        @match notice {
+            Some("shorts-refused") => div class="alert" role="alert" {"YouTube declined the Saved Shorts request. Your sync settings haven’t changed. Try a regular private playlist instead."},
+            Some("shorts-empty") => div class="alert" role="alert" {"YouTube returned no readable Saved Shorts. If you see Shorts on YouTube, save them to a regular playlist instead. Your sync settings haven’t changed."},
+            Some("shorts-retry") => div class="alert" role="alert" {"Couldn’t check Saved Shorts. Please try again later. Your sync settings haven’t changed."},
+            _=>{}
+        }
         @if matches!(notice,Some("failed"|"exchange"|"denied")){div class="alert" role="alert" {"YouTube connection didn’t finish. Check access and try again."}}
         div class="connection" {
             div {h3 {(crate::library::symbol("YouTube")) "YouTube"}
@@ -177,7 +188,8 @@ pub async fn panel(
                 input type="hidden" name="generation" value=(row.generation);
                 fieldset {
                     legend {"Choose playlists to sync daily"}
-                    @for (id,title) in serde_json::from_str::<Choices>(&row.choices)? {
+                    div {label {input type="checkbox" name="playlist" value=(SHORTS) checked[row.selected.iter().any(|id|id==SHORTS)]; " Saved Shorts (experimental)"}}
+                    @for (id,title) in serde_json::from_str::<Choices>(&row.choices)?.into_iter().filter(|(id,_)|id!=SHORTS) {
                         div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
                     }
                 }
@@ -195,12 +207,18 @@ pub async fn select(
     CurrentUser(user): CurrentUser,
     axum::Form(form): axum::Form<Vec<(String, String)>>,
 ) -> Result<Redirect, AppError> {
+    if form.iter().any(|(key, value)| key == "playlist" && value == SHORTS) {
+        let generation = form.iter().find(|(k, _)| k == "generation").ok_or_else(retry)?;
+        if let Some(notice) = check_shorts(&state, user.id, &generation.1).await? {
+            return Ok(Redirect::to(&format!("/integrations?youtube={notice}")));
+        }
+    }
     let mut tx = state.pool.begin().await?;
     let row = sqlx::query!("SELECT choices,generation FROM youtube_connections WHERE user_id=$1 FOR UPDATE", user.id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(retry)?;
-    let choices: Choices = serde_json::from_str(&row.choices)?;
+    let choices = with_shorts(serde_json::from_str(&row.choices)?);
     if !form.contains(&("generation".to_string(), row.generation.to_string())) {
         return Err(retry());
     }
@@ -248,28 +266,65 @@ fn video(item: &Value, playlist: &str, title: &str) -> Option<Value> {
         "public_video":item["status"]["privacyStatus"]=="public","title":name,"collection_path":title,"created":snippet["publishedAt"],"note":format!("{channel}\n{description}")}))
 }
 
-// Playlist order is user-editable. Walk all pages, not just the first new item.
-pub(crate) async fn page(
-    state: &SharedState,
-    user: Uuid,
-    cursor: Option<&str>,
-) -> Result<(Vec<Value>, Option<String>), AppError> {
+struct Connection {
+    sealed: Vec<u8>,
+    expires_at: time::OffsetDateTime,
+    choices: String,
+    selected: Vec<String>,
+    generation: Uuid,
+}
+
+async fn access(state: &SharedState, user: Uuid) -> Result<(&Client, Connection, String), AppError> {
     let client = state.youtube.as_ref().ok_or_else(retry)?;
-    let row = sqlx::query!(
+    let mut row = sqlx::query_as!(
+        Connection,
         "SELECT sealed,expires_at,choices,selected,generation FROM youtube_connections WHERE user_id=$1",
         user
     )
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(retry)?;
-    let mut tokens = client.open(user, row.sealed)?;
+    let mut tokens = client.open(user, std::mem::take(&mut row.sealed))?;
     if row.expires_at <= time::OffsetDateTime::now_utc() + time::Duration::minutes(1) {
         tokens = client.exchange(None, &tokens.refresh_token).await?;
         let sealed = client.seal(user, &tokens)?;
         sqlx::query!("UPDATE youtube_connections SET sealed=$2,expires_at=now()+$3::bigint * interval '1 second' WHERE user_id=$1 AND generation=$4",user,sealed,tokens.expires_in,row.generation).execute(&state.pool).await?;
     }
+    Ok((client, row, tokens.access_token))
+}
+
+// YouTube omits the built-in Saved Shorts list from mine=true. Check for
+// readable items before changing the schedule, without holding database locks.
+async fn check_shorts(state: &SharedState, user: Uuid, generation: &str) -> Result<Option<&'static str>, AppError> {
+    let (client, row, token) = access(state, user).await?;
+    if row.generation.to_string() != generation {
+        return Err(retry());
+    }
+    let body = match list(client, &token, "playlistItems", &[("playlistId", SHORTS)]).await {
+        Ok(body) => body,
+        Err(AppError::Status(StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::BAD_REQUEST, _)) => {
+            return Ok(Some("shorts-refused"));
+        }
+        Err(_) => return Ok(Some("shorts-retry")),
+    };
+    if body["items"]
+        .as_array()
+        .is_none_or(|items| !items.iter().any(|item| video(item, SHORTS, "Saved Shorts").is_some()))
+    {
+        return Ok(Some("shorts-empty"));
+    }
+    Ok(None)
+}
+
+// Playlist order is user-editable. Walk all pages, not just the first new item.
+pub(crate) async fn page(
+    state: &SharedState,
+    user: Uuid,
+    cursor: Option<&str>,
+) -> Result<(Vec<Value>, Option<String>), AppError> {
+    let (client, row, access_token) = access(state, user).await?;
     let choices: Choices = if cursor.is_none() {
-        let fresh = playlists(client, &tokens.access_token).await?;
+        let fresh = playlists(client, &access_token).await?;
         let encoded = serde_json::to_string(&fresh)?;
         sqlx::query!(
             "UPDATE youtube_connections SET choices=$2 WHERE user_id=$1 AND generation=$3",
@@ -293,7 +348,7 @@ pub(crate) async fn page(
     if !token.is_empty() {
         params.push(("pageToken", &token))
     }
-    let body = list(client, &tokens.access_token, "playlistItems", &params).await?;
+    let body = list(client, &access_token, "playlistItems", &params).await?;
     let rows = body["items"].as_array().ok_or_else(retry)?.iter().filter_map(|v| video(v, id, title)).collect();
     let next = if let Some(page) = body["nextPageToken"].as_str() {
         Some(serde_json::to_string(&(index, page))?)
