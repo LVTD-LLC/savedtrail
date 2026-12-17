@@ -1,5 +1,7 @@
 # Changelog
 
+- Add a Chrome extension to review and save active tabs, text selections and selected X bookmarks to the signed-in library.
+
 - Import and search GitHub project websites, primary languages and SPDX licenses in Library, REST and MCP. Reprocess connected GitHub feeds without duplicating links.
 
 - Preserve Raindrop tags, nested collection paths and notes alongside GitHub topics and descriptions. Add editable private context and search across sources in Library, REST and MCP.
