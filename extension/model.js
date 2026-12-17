@@ -24,3 +24,19 @@ function prepare({url, title, context}) {
 }
 
 if (typeof module !== 'undefined') module.exports = {prepare, postLink};
+
+// X also puts Bookmarks and Likes at the same /i/history URL. Never
+// assume the first tab is active, or infer it from individual saved tweets.
+function selectedHistoryTab(root = document) {
+    const chosen = root.querySelectorAll(
+        'main [role="tab"][aria-selected="true"], main [role="tablist"] [aria-current="page"], ' +
+        'main nav [aria-current="page"], main [role="tab"][aria-pressed="true"]'
+    );
+    let bookmarks = false;
+    for (const tab of chosen) {
+        const label = (tab.textContent + ' ' + (tab.getAttribute('aria-label') || '')).trim();
+        if (/\blikes\b/i.test(label)) return 'likes';
+        if (/\bbookmarks\b/i.test(label) || /\/i\/bookmarks\b/.test(tab.getAttribute('href') || '')) bookmarks = true;
+    }
+    return bookmarks ? 'bookmarks' : null;
+}

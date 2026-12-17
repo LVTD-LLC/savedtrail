@@ -8,7 +8,7 @@ developer account, API key or X password required.
 - On an HTTP(S) page click SavedTrail or use Alt+Shift+S (Option+Shift+S on Mac) to save immediately. Remap at `chrome://extensions/shortcuts`. Highlight a passage
   first to include it as context. Chrome restricts injection on some sites.
 - On a single X post the extension prefers the matching post over replies.
-- On https://x.com/i/bookmarks or a folder, clear your selection and click
+- On X History → Bookmarks (https://x.com/i/history), the older /i/bookmarks page or a folder, clear your selection and click
   **Start bookmark import**. Scroll through the posts you want. Finish and
   wait for pending writes before leaving the page. Retry after a failed save.
   The confirmed count includes existing links. Repeated URLs preserve notes.
