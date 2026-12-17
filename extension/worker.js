@@ -1,7 +1,10 @@
 importScripts('model.js');
 
 // Runs once in the active tab. Never scroll, follow links or call X endpoints.
-function readSelection(isBookmarks, permalink) {
+function readSelection() {
+    const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.host);
+    const isBookmarks = onX && /^\/i\/bookmarks(?:\/|$)/.test(location.pathname);
+    const permalink = onX && location.pathname.includes('/status/');
     const selection = window.getSelection();
     const highlighted = selection?.toString().trim().slice(0, 10000) || '';
     const posts = [];
@@ -14,21 +17,26 @@ function readSelection(isBookmarks, permalink) {
             posts.push({url: anchor.href, text: body?.innerText.slice(0, 10000) || ''});
         }
     }
-    return {url: location.href, highlighted, posts};
+    return {url: location.href, title: document.title, highlighted, posts};
 }
 
 async function capture(tab) {
-    const page = prepare({url: tab.url, title: tab.title});
+    // Chrome can omit URL and title from the action event. Get them in
+    // the same document snapshot as the selection instead.
+    const frames = await chrome.scripting.executeScript({
+        target: {tabId: tab.id}, func: readSelection
+    }).catch(() => []);
+    const result = frames[0]?.result;
+    if (!result || !URL.canParse(result.url)) {
+        throw new Error('Chrome cannot read this tab. Try a regular web page, not New Tab, Extensions or the Chrome Web Store. If you are on a website, check SavedTrail’s site access in Chrome.');
+    }
+    const page = prepare(result);
     const link = new URL(page.url);
     const bookmarks = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host) &&
         /^\/i\/bookmarks(?:\/|$)/.test(link.pathname);
     const permalink = postLink(page.url);
-    const [{result}] = await chrome.scripting.executeScript({
-        target: {tabId: tab.id}, func: readSelection, args: [bookmarks, permalink]
-    });
-    if (result.url !== page.url) throw new Error('Page changed. Try again.');
     const items = new Map();
-    for (const post of result.posts) {
+    for (const post of (bookmarks || permalink) ? result.posts : []) {
         const url = postLink(post.url);
         if (!url) continue;
         const id = url.split('/').pop();

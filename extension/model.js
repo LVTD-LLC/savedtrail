@@ -1,4 +1,5 @@
 function postLink(raw) {
+    if (!URL.canParse(raw)) return null;
     const url = new URL(raw);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password ||
         !/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(url.host)) return null;

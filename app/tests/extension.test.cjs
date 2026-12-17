@@ -4,7 +4,7 @@ const {prepare, postLink} = require('../../extension/model.js');
 
 test('only canonical X permalinks, not lookalikes or nested routes', () => {
     assert.equal(postLink('https://mobile.twitter.com/Anne/status/123/photo/1?x=y'), 'https://x.com/Anne/status/123');
-    for (const url of ['https://x.com.example/a/status/1','https://x.com/i/bookmarks','https://x.com/a/status/1/likes','https://a@x.com/a/status/1','javascript:alert(0)']) {
+    for (const url of [undefined, '', 'not a URL', 'https://x.com.example/a/status/1','https://x.com/i/bookmarks','https://x.com/a/status/1/likes','https://a@x.com/a/status/1','javascript:alert(0)']) {
         assert.equal(postLink(url), null);
     }
 });
@@ -28,11 +28,11 @@ const fs = require('node:fs');
 async function collect(url, posts, highlighted = '') {
     const chrome = {runtime:{onMessage:{addListener() {}}},
         action: {onClicked: {addListener() {}}},
-        scripting: {executeScript: async () => [{result: {url, posts, highlighted}}]}
+        scripting: {executeScript: async () => [{result: {url, title:'Example', posts, highlighted}}]}
     };
     const scope = vm.createContext({chrome, URL, prepare, postLink, importScripts() {}});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/worker.js'), 'utf8'), scope);
-    return scope.capture({url, title:'Example', id:1});
+    return scope.capture({id:1});
 }
 
 test('capture only the matching permalink, never a reply', async () => {
