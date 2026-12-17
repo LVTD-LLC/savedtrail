@@ -144,6 +144,8 @@ async fn run(
     #[cfg(feature = "auth")]
     {
         let email = app::verification::Client::from_env(&state.cfg.site_url)?;
+        let raindrop = app::raindrop::Client::from_env(&state.cfg.site_url)?;
+        std::sync::Arc::get_mut(&mut state).expect("unique state").raindrop = raindrop;
         std::sync::Arc::get_mut(&mut state).expect("unique state").email = Some(email);
     }
     #[cfg(feature = "social-login")]

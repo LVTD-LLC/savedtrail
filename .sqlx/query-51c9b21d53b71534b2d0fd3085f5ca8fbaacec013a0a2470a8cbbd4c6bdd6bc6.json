@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE raindrop_connections SET sealed=$2,expires_at=now()+$3::bigint * interval '1 second' WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "51c9b21d53b71534b2d0fd3085f5ca8fbaacec013a0a2470a8cbbd4c6bdd6bc6"
+}

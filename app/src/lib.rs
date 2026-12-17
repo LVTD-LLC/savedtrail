@@ -49,6 +49,8 @@ pub mod oauth_server;
 pub mod og;
 #[cfg(feature = "auth")]
 pub mod passkeys;
+#[cfg(feature = "auth")]
+pub mod raindrop;
 pub mod routes;
 #[cfg(feature = "auth")]
 pub mod settings;
@@ -94,6 +96,8 @@ pub struct AppState {
     pub vectors: Option<vectors::Client>,
     #[cfg(feature = "auth")]
     pub email: Option<verification::Client>,
+    #[cfg(feature = "auth")]
+    pub raindrop: Option<raindrop::Client>,
     /// Configured sign-in providers; each stays off until its `{ID}_CLIENT_ID`
     /// and `{ID}_CLIENT_SECRET` are set. See `social_login.rs`.
     #[cfg(feature = "social-login")]
@@ -271,6 +275,8 @@ pub fn build_configured(
         pool,
         #[cfg(feature = "auth")]
         email: None,
+        #[cfg(feature = "auth")]
+        raindrop: None,
         #[cfg(feature = "social-login")]
         social_login: Default::default(),
         #[cfg(feature = "storage")]

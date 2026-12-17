@@ -62,6 +62,7 @@ posthog-otlp = ["posthog", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:op
 reqwest = { version = "0.13", default-features = false, features = ["form", "rustls"] }
 hmac = "0.13"
 hex = "0.4"
+ring = "0.17"
 getrandom.workspace = true
 uuid.workspace = true
 app-core.workspace = true

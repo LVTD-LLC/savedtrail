@@ -1,5 +1,6 @@
 # Changelog
 
+- Added per-account Raindrop OAuth, encrypted grants with automatic refresh, on-demand imports and disconnect.
 - Replaced the starter artwork with SavedTrail’s bookmark and trail, branded social previews, and a downloadable media kit.
 - Redesigned the library for desktop and mobile, clarified GitHub and Raindrop setup, and added import feedback and database coverage.
 - Documented authenticated saved-link search in the OpenAPI contract.
