@@ -4,7 +4,7 @@ importScripts('model.js');
 // to the source tab or allow edit fields through this channel.
 function historyItems(sender, posts) {
     if (!sender.tab || sender.frameId !== 0 ||
-        !/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/bookmarks(?:\/|[?#]|$)/.test(sender.url) ||
+        !/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/(?:bookmarks|history)(?:\/|[?#]|$)/.test(sender.url) ||
         !Array.isArray(posts) || !posts.length || posts.length > 10) return null;
     const items = [];
     for (const post of posts) {

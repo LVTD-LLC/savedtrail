@@ -25,10 +25,10 @@ test('no browsing history, persistent X access or cookies', () => {
 
 const vm = require('node:vm');
 const fs = require('node:fs');
-async function collect(url, posts, highlighted = '') {
+async function collect(url, posts, highlighted = '', historyTab = null) {
     const chrome = {runtime:{onMessage:{addListener() {}}},
         action: {onClicked: {addListener() {}}},
-        scripting: {executeScript: async () => [{result: {url, title:'Example', posts, highlighted}}]}
+        scripting: {executeScript: async () => [{result: {url, title:'Example', posts, highlighted, historyTab}}]}
     };
     const scope = vm.createContext({chrome, URL, prepare, postLink, importScripts() {}});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/capture.js'), 'utf8'), scope);
@@ -148,4 +148,14 @@ test('history import acknowledges only the committed prefix of a failed batch', 
     const reply = await new Promise(resolve => listener({history},sender,resolve));
     assert.equal(reply.confirmed, 1);
     assert.equal(writes, 2);
+});
+
+test('X History never saves the container URL, even while the selected tab is unknown', async () => {
+    const url = 'https://x.com/i/history';
+    assert.equal((await collect(url, [], '', 'bookmarks')).length, 0);
+    await assert.rejects(collect(url, [], '', 'likes'), /Bookmarks/);
+    await assert.rejects(collect(url, []), /Bookmarks/);
+    const post = {url:'https://x.com/ann/status/8',text:'Hi'};
+    assert.equal((await collect(url, [post], 'Hi', 'bookmarks'))[0].url, post.url);
+    await assert.rejects(collect(url, [post], 'Hi', 'likes'), /Bookmarks/);
 });

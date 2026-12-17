@@ -1,7 +1,9 @@
 // Explicit, tab-local session. Observe what the reader brings into view;
 // never move the page, trigger clicks, read X credentials or call X endpoints.
 (() => {
-    if (!/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/bookmarks(?:\/|[?#]|$)/.test(location.href)) return false;
+    if (!/^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/(?:bookmarks|history)(?:\/|[?#]|$)/.test(location.href)) return false;
+    const shared = /^\/i\/history(?:\/|$)/.test(location.pathname);
+    if (shared && selectedHistoryTab() !== 'bookmarks') return false;
     if (globalThis.savedTrailImport?.isConnected) return true;
     const start = location.href;
     const panel = document.createElement('div');
@@ -53,7 +55,7 @@
         delete globalThis.savedTrailImport;
     }
     function active() {
-        return !closed && panel.isConnected && location.href === start;
+        return !closed && panel.isConnected && location.href === start && (!shared || selectedHistoryTab() === 'bookmarks');
     }
     async function flush() {
         if (busy || failed || !pending.size || !active()) return;
@@ -103,8 +105,12 @@
     function schedule() {
         if (!frame && !ending && !failed) frame = requestAnimationFrame(scan);
     }
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body, {subtree:true, childList:true, characterData:true});
+    const observer = new MutationObserver(() => {
+        if (!active()) return close();
+        schedule();
+    });
+    observer.observe(document.body, {subtree:true, childList:true, characterData:true,
+        attributeFilter:['aria-selected','aria-current','aria-pressed']});
     window.addEventListener('scroll', schedule, true);
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('pagehide', close, {once:true});

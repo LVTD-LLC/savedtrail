@@ -1,28 +1,8 @@
-// Runs once in the active tab. Never scroll, follow links or call X endpoints.
-function readSelection() {
-    const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.host);
-    const isBookmarks = onX && /^\/i\/bookmarks(?:\/|$)/.test(location.pathname);
-    const permalink = onX && location.pathname.includes('/status/');
-    const selection = window.getSelection();
-    const highlighted = selection?.toString().trim().slice(0, 10000) || '';
-    const posts = [];
-    if (isBookmarks || permalink) {
-        for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
-            if (isBookmarks && (!highlighted || !selection.getRangeAt(0).intersectsNode(article))) continue;
-            const anchor = article.querySelector('a[href*="/status/"] time')?.closest('a');
-            if (!anchor) continue;
-            const body = article.querySelector('[data-testid="tweetText"]');
-            posts.push({url: anchor.href, text: body?.innerText.slice(0, 10000) || ''});
-        }
-    }
-    return {url: location.href, title: document.title, highlighted, posts};
-}
-
 async function capture(tab) {
     // Chrome can omit URL and title from the action event. Get them in
     // the same document snapshot as the selection instead.
     const frames = await chrome.scripting.executeScript({
-        target: {tabId: tab.id}, func: readSelection
+        target: {tabId: tab.id}, files: ['model.js','read.js']
     }).catch(() => []);
     const result = frames[0]?.result;
     if (!result || !URL.canParse(result.url)) {
@@ -30,8 +10,12 @@ async function capture(tab) {
     }
     const page = prepare(result);
     const link = new URL(page.url);
-    const bookmarks = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host) &&
-        /^\/i\/bookmarks(?:\/|$)/.test(link.pathname);
+    const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host);
+    const history = onX && /^\/i\/history(?:\/|$)/.test(link.pathname);
+    if (history && result.historyTab !== 'bookmarks') {
+        throw new Error('Choose Bookmarks in X History, wait for the posts to load, then reopen SavedTrail. No posts saved.');
+    }
+    const bookmarks = history || (onX && /^\/i\/bookmarks(?:\/|$)/.test(link.pathname));
     const permalink = postLink(page.url);
     const items = new Map();
     for (const post of (bookmarks || permalink) ? result.posts : []) {
