@@ -2944,6 +2944,12 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     assert!(!filtered.contains("Rust Notes"));
     let (_, _, integrations) = send(&app, get("/integrations", Some(&cookie))).await;
     assert!(integrations.contains("GitHub stars") && integrations.contains("Raindrop"));
+    assert!(
+        integrations
+            .contains(r#"href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid""#)
+    );
+    assert!(integrations.contains(r#"href="https://x.com/i/history""#));
+    assert!(integrations.contains("Start background import") && integrations.contains("not a daily sync"));
     assert!(integrations.contains("YouTube") && !integrations.contains("Connect YouTube"));
     assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
 }

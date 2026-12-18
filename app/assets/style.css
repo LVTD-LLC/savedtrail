@@ -406,6 +406,9 @@ img.account-avatar { object-fit: cover; }
 .agent-jump { display:inline-block; margin-top: 30px; font-size: 14px; font-weight: 600; }
 .integrations h2 { margin-top: 50px; }
 .integrations h3 { display: flex; gap: 10px; align-items:center; font-size: 18px; letter-spacing: -.03em; margin-bottom: 5px; }
+.import-steps { padding-left: 1.4em; margin: 12px 0 0; font-size: 14px; line-height: 1.6; }
+.import-steps li + li { margin-top: 8px; }
+.import-steps a { text-decoration: underline; }
 .connection { padding: 24px 0; border-bottom: 1px solid var(--border); }
 p + .connection { border-top: 2px solid var(--fg); margin-top: 20px; }
 .connection .form { flex-direction: row; align-items: end; gap: 10px; margin:0; }

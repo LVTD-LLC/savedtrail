@@ -562,7 +562,7 @@ pub async fn integrations(
                 Some("disconnected") if raindrop.is_none() => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
                 _ => {}
             }
-            h2 { "Bookmark sources" }
+            h2 { "Automatic imports" }
             p { "Connect once to import your full history. New links sync daily. " } (youtube)
             div class="connection" {
                 div {
@@ -588,6 +588,30 @@ pub async fn integrations(
                         button class="btn btn-primary" { "Connect GitHub" }
                     }
                 } @else { p { "Currently unavailable." }
+                }
+            }
+            h2 { "Save from Chrome" }
+            p { "Use the same Chrome profile where you’re signed in to " (views::SITE_NAME) "." }
+            div class="connection" {
+                div {
+                    h3 { (symbol("Chrome")) "Chrome extension" }
+                    p { "Pin " (views::SITE_NAME) " to your toolbar. Click it to save a page, or highlight text first to include it as context." }
+                }
+                a class="btn btn-primary" target="_blank" rel="noopener noreferrer"
+                    href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid" { "Add to Chrome" }
+            }
+            div class="connection" {
+                div {
+                    h3 { (symbol("X")) "X (Twitter) bookmarks" }
+                    p { "This is a one-time import, not a daily sync. Run it again for new bookmarks." }
+                    ol class="import-steps" {
+                        li { "With the extension installed, sign in to X and open "
+                            a href="https://x.com/i/history" target="_blank" rel="noopener noreferrer" { "History" }
+                            ". Select " strong { "Bookmarks" } " and clear any text selection." }
+                        li { "Click " (views::SITE_NAME) " in the toolbar, choose " strong { "Start background import" }
+                            " and allow temporary access when Chrome asks." }
+                        li { "Once you see " strong { "Importing X bookmarks" } ", you can close the X tab. Keep Chrome open and stay signed in to both accounts. Reopen the extension to check progress, pause or resume." }
+                    }
                 }
             }
             @if cfg!(feature="api"){
