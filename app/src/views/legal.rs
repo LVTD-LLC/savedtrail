@@ -165,7 +165,7 @@ pub fn privacy() -> Markup {
             p { "We share data only with the services that run " (super::SITE_NAME) ":" }
             ul {
                 @if cfg!(feature = "auth") { li { strong { "Mailgun" } " to send verification and account emails." } }
-                @if cfg!(feature = "auth") { li { strong { "FxTwitter" } " receives the numeric ID of each X post you save with the extension to retrieve public text, author, publication date and media links. We do not send your notes, account details or X cookies to FxTwitter." } }
+                @if cfg!(feature = "auth") { li { strong { "FxTwitter" } " receives the numeric ID of each X post you save with the extension to retrieve public text, author, publication date and media links. We do not send your notes, account details or X cookies to FxTwitter. SavedTrail retrieves inline photos from X’s image service when you view the post." } }
                 @if cfg!(feature = "auth") { li { strong { "Raindrop.io" } " to import bookmarks, descriptions, tags, collection paths and notes on connection and check for new ones daily. We store encrypted access and refresh tokens until you disconnect or delete your account. Disconnecting keeps imported links. You can also revoke access in Raindrop." } }
                 @if cfg!(feature = "auth") { li { strong { "GitHub stars" } " to import public stars, repository topics and README text and check daily for new ones. We store the username and numeric ID for syncing until you disconnect or delete the account." } }
                 @if cfg!(feature = "google") { li { strong { "Google" } " to verify your identity when you choose to sign in with Google. We request only your identity and email address, and keep no tokens from sign-in." } }

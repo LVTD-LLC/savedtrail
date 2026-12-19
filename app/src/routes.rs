@@ -95,6 +95,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/library/transcript", post(crate::transcript::save))
         .route("/library/capture", post(crate::library::capture))
         .route("/library/capture/x", post(crate::x_posts::capture))
+        .route("/library/items/{id}/photos/{index}", get(crate::x_posts::photo))
+        .route("/library/items/{id}/article", post(crate::x_posts::refresh_article))
         .route("/library/items/{id}", get(crate::library::detail))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))

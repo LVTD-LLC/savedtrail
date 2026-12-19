@@ -177,7 +177,8 @@ async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx
                     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::Value::Null));
                 }
                 let tweet = serde_json::json!({
-                    "id":"42","text":format!("{} finalword", "🌍".repeat(10_001)),
+                    "id":"42","text":format!("{} finalword https://x.com/i/article/123", "🌍".repeat(10_001)),
+                    "article": if n>1 {serde_json::json!({"title":"History","content":{"blocks":[{"text":"Backfilled"}]}})} else {serde_json::Value::Null},
                     "author":{"screen_name":"ann"}, "created_timestamp":1640995200,
                     "media":{"photos":[{"url":"https://pbs.twimg.com/media/example.jpg","altText":"blue heron"}]}
                 });
@@ -188,6 +189,7 @@ async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx
         .route("/status/44",get(||async {
             Json(serde_json::json!({"code":200,"tweet":{
                 "id":"44","text":"Short",
+                "article":{"title":"Field notes","content":{"blocks":[{"text":"Kingfisher habitat"}]}},
                 "media":{"photos":[{"url":"https://pbs.twimg.com/media/old.jpg","altText":"A much longer description"}]}
             }}))
         }));
@@ -227,6 +229,20 @@ async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx
     assert_eq!(links.len(), 2);
     assert!(links.iter().all(|l| l.content.is_empty() && l.url.starts_with("https://x.com/ann/")));
 
+    let page_text = async |url: &str| {
+        let response = router
+            .clone()
+            .oneshot(Request::get(url).header(header::COOKIE, &cookie).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        String::from_utf8(axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap().to_vec()).unwrap()
+    };
+    let pending = page_text("/library").await;
+    assert!(!pending.contains("x.com/ann/status/"));
+    assert!(pending.contains("<sup>0</sup>"));
+    assert!(!page_text("/integrations").await.contains("Connected via Chrome"));
+
     let legacy = "url=https://x.com/ann/status/44&title=Original&content=Previously+saved+full+text";
     assert_eq!(post(&router, "/library/capture/content", legacy, &cookie).await.status(), StatusCode::OK);
     let imported = "url=https://x.com/ann/status/44&post_id=44";
@@ -249,9 +265,51 @@ async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx
     })
     .await
     .unwrap();
+    let bookmark = sqlx::query_scalar!(
+        "SELECT bookmark_id FROM saved_items WHERE user_id=$1 AND url=$2",
+        owner.id,
+        "https://x.com/ann/status/42"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let reader = format!("/library/items/{bookmark}");
+    let refresh = format!("{reader}/article");
+    let other = app_auth::users::sign_up(&pool, "other@example.com", "correct-horse".into()).await.unwrap();
+    let other_token = app_auth::sessions::create(&pool, other.id, time::Duration::days(1)).await.unwrap();
+    let other_cookie = format!("session={other_token}");
+    assert_eq!(post(&router, &refresh, "", &other_cookie).await.status(), StatusCode::NOT_FOUND);
+    for (index, session) in [(0, &other_cookie), (99, &cookie)] {
+        let photo = router
+            .clone()
+            .oneshot(
+                Request::get(format!("{reader}/photos/{index}"))
+                    .header(header::COOKIE, session)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(photo.status(), StatusCode::NOT_FOUND);
+    }
+    assert!(page_text(&reader).await.contains("Fetch X article"));
+    assert_eq!(post(&router, &refresh, "", &cookie).await.status(), StatusCode::SEE_OTHER);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while count(&pool, "done").await != 4 {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
     shutdown.send(true).unwrap();
     handle.await.unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(hits.load(Ordering::SeqCst), 3);
+    assert!(page_text(&reader).await.contains("Backfilled"));
+    assert_eq!(post(&router, &refresh, "", &cookie).await.status(), StatusCode::NOT_FOUND);
+    let ready = page_text("/library").await;
+    assert!(ready.contains("<sup>2</sup>") && !ready.contains("x.com/ann/status/43"));
+    assert!(page_text("/integrations").await.contains("Connected via Chrome"));
+    assert!(page_text("/library?q=Kingfisher").await.contains("x.com/ann/status/44"));
     let item = sqlx::query!(
         "SELECT title,context,saved_at,published_at,author,content FROM saved_items WHERE user_id=$1 AND url='https://x.com/ann/status/42'",
         owner.id
@@ -272,13 +330,21 @@ async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx
             .oneshot(Request::get(path).header(header::COOKIE, &cookie).body(Body::empty()).unwrap())
             .await
             .unwrap();
+        if row.url.ends_with("/43") {
+            assert_eq!(page.status(), StatusCode::NOT_FOUND);
+            continue;
+        }
         assert_eq!(page.status(), StatusCode::OK);
         let html =
             String::from_utf8(axum::body::to_bytes(page.into_body(), 1024 * 1024).await.unwrap().to_vec()).unwrap();
         match row.url.rsplit('/').next().unwrap() {
-            "42" => assert!(html.contains("https://pbs.twimg.com/media/example.jpg") && html.contains("finalword")),
-            "43" => assert!(html.contains("Public post unavailable")),
+            "42" => assert!(
+                html.contains(&format!("/library/items/{}/photos/0", row.bookmark_id))
+                    && !html.contains("https://pbs.twimg.com")
+                    && html.contains("finalword")
+            ),
             "44" => {
+                assert!(html.contains("Field notes") && html.contains("Kingfisher habitat"));
                 assert!(html.contains("Previously saved full text\n\nImage description: A much longer description"))
             }
             _ => panic!("unexpected bookmark"),

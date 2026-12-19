@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH enriched AS (UPDATE saved_items i SET content=concat_ws(E'\\n\\n',i.content,$2::text)\n                     FROM x_posts x WHERE x.id=$1 AND (i.user_id,i.url)=(x.user_id,x.url)\n                     AND strpos(i.content,'x.com/i/article/')>0 AND strpos(i.content,$3)=0 RETURNING x.id)\n                     UPDATE x_posts SET media=media || ARRAY(SELECT link FROM unnest($4::text[]) link\n                        WHERE NOT link=ANY(media)) WHERE id IN (SELECT id FROM enriched)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa9eea034ff2f0040c541b2220a0c2132f538655c04aab40b5bc34e84cb106f8"
+}

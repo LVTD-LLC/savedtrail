@@ -6,7 +6,8 @@ use app_core::jobs::{self, Context, Job, JobError};
 use axum::{
     Json,
     extract::{Form, State},
-    http::StatusCode,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -104,7 +105,7 @@ pub async fn capture(
     if post.status == "pending" {
         jobs::enqueue(
             &mut *tx,
-            &FetchPost { id: post.id },
+            &FetchPost { id: post.id, article_only: false },
             jobs::Enqueue { dedupe_key: Some(post.id.to_string()), run_at: post.next_slot },
         )
         .await?;
@@ -178,9 +179,117 @@ impl Client {
 struct Post {
     text: String,
     descriptions: String,
+    article: String,
     author: String,
     published: Option<OffsetDateTime>,
     media: Vec<String>,
+}
+
+pub(crate) fn photo_url(link: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(link).ok()?;
+    (url.scheme() == "https"
+        && url.host_str() == Some("pbs.twimg.com")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none())
+    .then_some(url)
+}
+
+// The browser sends only a bookmark and attachment index. Resolve the
+// owner-scoped URL server-side, with redirects disabled on the shared client.
+pub async fn photo(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    axum::extract::Path((id, index)): axum::extract::Path<(Uuid, usize)>,
+) -> Result<Response, AppError> {
+    let url = sqlx::query_scalar!(
+        "SELECT x.media FROM x_posts x JOIN saved_items i USING(user_id,url)
+         WHERE user_id=$1 AND i.bookmark_id=$2 AND x.status='ready'",
+        user.id,
+        id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .and_then(|media| media.get(index).and_then(|link| photo_url(link)))
+    .ok_or_else(|| AppError::Status(StatusCode::NOT_FOUND, "Photo not found.".into()))?;
+    let unavailable = || AppError::Status(StatusCode::BAD_GATEWAY, "Photo unavailable.".into());
+    let mut response = state.x_posts.http.get(url).send().await.map_err(|_| unavailable())?;
+    if response.status() != StatusCode::OK {
+        return Err(unavailable());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+        if bytes.len() + chunk.len() > 8 * 1024 * 1024 {
+            return Err(unavailable());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let (mime, _) = crate::image::image_type(&bytes).ok_or_else(unavailable)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+            (header::HeaderName::from_static("cross-origin-resource-policy"), "same-origin"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+const ARTICLE: &str = "X article: ";
+
+pub(crate) fn missing_article(content: &str) -> bool {
+    content.contains("x.com/i/article/") && !content.contains(ARTICLE)
+}
+
+// Older imports already have a valid post. Never take it offline or
+// overwrite the owner's edits while requesting the missing article.
+pub async fn refresh_article(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<axum::response::Redirect, AppError> {
+    let row = sqlx::query!(
+        "SELECT x.id,i.content FROM x_posts x JOIN saved_items i USING(user_id,url)
+         WHERE user_id=$1 AND i.bookmark_id=$2 AND x.status='ready'",
+        user.id,
+        id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .filter(|row| missing_article(&row.content))
+    .ok_or_else(|| AppError::Status(StatusCode::NOT_FOUND, "No missing article.".into()))?;
+    jobs::enqueue(
+        &state.pool,
+        &FetchPost { id: row.id, article_only: true },
+        jobs::Enqueue { dedupe_key: Some(row.id.to_string()), run_at: None },
+    )
+    .await?;
+    Ok(axum::response::Redirect::to(&format!("/library/items/{id}")))
+}
+
+// Read the native article from the same response, never follow tweet URLs.
+fn article_text(article: &Value) -> String {
+    let title = article["title"].as_str().unwrap_or_default().trim();
+    let mut paragraphs = article["content"]["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| block["text"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    if paragraphs.is_empty() {
+        let preview = article["preview_text"].as_str().unwrap_or_default().trim();
+        if preview.is_empty() {
+            return String::new();
+        }
+        return format!("X article preview: {title}\n\n{preview}");
+    }
+    if !title.is_empty() && paragraphs.first() != Some(&title) {
+        paragraphs.insert(0, title);
+    }
+    format!("{ARTICLE}{}", paragraphs.join("\n\n"))
 }
 
 fn parse(id: &str, body: &Value) -> anyhow::Result<Post> {
@@ -192,6 +301,10 @@ fn parse(id: &str, body: &Value) -> anyhow::Result<Post> {
         .and_then(|s| OffsetDateTime::from_unix_timestamp(s).ok())
         .filter(|t| *t >= OffsetDateTime::UNIX_EPOCH && *t <= OffsetDateTime::now_utc());
     let text = tweet["text"].as_str().unwrap_or_default().trim().to_owned();
+    let mut article = article_text(&tweet["article"]);
+    if article.contains('\0') || article.len() > 256 * 1024 {
+        article.clear();
+    }
     let mut media = Vec::new();
     let mut descriptions = Vec::new();
     let attachments = &tweet["media"];
@@ -219,20 +332,36 @@ fn parse(id: &str, body: &Value) -> anyhow::Result<Post> {
             break;
         }
     }
+    let article_data = &tweet["article"];
+    let images = std::iter::once(&article_data["cover_media"])
+        .chain(article_data["media_entities"].as_array().into_iter().flatten());
+    for image in images {
+        if media.len() >= 16 {
+            break;
+        }
+        if let Some(url) =
+            image["media_info"]["original_img_url"].as_str().filter(|s| s.len() <= 2048).and_then(photo_url)
+            && !media.contains(&url)
+        {
+            media.push(url);
+        }
+    }
     let descriptions = descriptions.join("\n\n");
     anyhow::ensure!(
         !text.contains('\0')
             && !descriptions.contains('\0')
             && text.len() + descriptions.len() <= 256 * 1024
-            && (!text.is_empty() || !media.is_empty()),
+            && (!text.is_empty() || !media.is_empty() || !article.is_empty()),
         "Invalid X content"
     );
-    Ok(Post { text, descriptions, author, published, media: media.into_iter().map(String::from).collect() })
+    Ok(Post { text, article, descriptions, author, published, media: media.into_iter().map(String::from).collect() })
 }
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct FetchPost {
     id: Uuid,
+    #[serde(default)]
+    article_only: bool,
 }
 
 impl Job for FetchPost {
@@ -241,13 +370,18 @@ impl Job for FetchPost {
     type State = SharedState;
 
     async fn run(self, state: SharedState, cx: Context) -> Result<(), JobError> {
-        let Some(row) =
-            sqlx::query!("SELECT post_id FROM x_posts WHERE id=$1 AND status IN ('pending','failed')", self.id)
-                .fetch_optional(&cx.pool)
-                .await?
+        let Some(row) = sqlx::query!(
+            "SELECT post_id,status FROM x_posts WHERE id=$1 AND status IN ('pending','failed','ready')",
+            self.id
+        )
+        .fetch_optional(&cx.pool)
+        .await?
         else {
             return Ok(());
         };
+        if (row.status == "ready") != self.article_only {
+            return Ok(());
+        }
         let post = match state.x_posts.fetch(&row.post_id).await {
             Ok(Some(post)) => post,
             result => {
@@ -265,9 +399,33 @@ impl Job for FetchPost {
                 return Ok(());
             }
         };
+        if self.article_only {
+            if post.article.starts_with(ARTICLE) {
+                sqlx::query!(
+                    "WITH enriched AS (UPDATE saved_items i SET content=concat_ws(E'\\n\\n',i.content,$2::text)
+                     FROM x_posts x WHERE x.id=$1 AND (i.user_id,i.url)=(x.user_id,x.url)
+                     AND strpos(i.content,'x.com/i/article/')>0 AND strpos(i.content,$3)=0 RETURNING x.id)
+                     UPDATE x_posts SET media=media || ARRAY(SELECT link FROM unnest($4::text[]) link
+                        WHERE NOT link=ANY(media)) WHERE id IN (SELECT id FROM enriched)",
+                    self.id,
+                    post.article,
+                    ARTICLE,
+                    &post.media
+                )
+                .execute(&cx.pool)
+                .await?;
+            }
+            return Ok(());
+        }
         let label = if post.author.is_empty() { "X".to_owned() } else { format!("X · @{}", post.author) };
-        let mut title =
-            if post.text.is_empty() { format!("{label} — Media") } else { format!("{label} — {}", post.text) };
+        let summary = if !post.article.is_empty() {
+            post.article.lines().next().unwrap_or_default()
+        } else if post.text.is_empty() {
+            "Media"
+        } else {
+            &post.text
+        };
+        let mut title = format!("{label} — {summary}");
         title.truncate(title.floor_char_boundary(500));
         // Compare just the post bodies before adding image descriptions.
         // Transitioning to ready in the same statement makes a replay a no-op.
@@ -280,7 +438,7 @@ impl Job for FetchPost {
                 title=CASE WHEN i.title='X post ' || f.post_id THEN $3 ELSE i.title END,
                 content=concat_ws(E'\\n\\n',
                     NULLIF(CASE WHEN char_length(i.content) <= char_length($4) THEN $4 ELSE i.content END,''),
-                    NULLIF($7,'')),
+                    NULLIF($7,''),NULLIF($8,'')),
                 author=COALESCE(NULLIF($5,''),i.author),
                 published_at=COALESCE(i.published_at,$6)
              FROM fetched f WHERE (i.user_id,i.url)=(f.user_id,f.url)",
@@ -290,7 +448,8 @@ impl Job for FetchPost {
             post.text,
             post.author,
             post.published,
-            post.descriptions
+            post.descriptions,
+            post.article
         )
         .execute(&cx.pool)
         .await?;
@@ -316,6 +475,40 @@ mod tests {
         }
         for id in ["", "+42", "0", "042", "18446744073709551616"] {
             assert!(!valid_link(&format!("https://x.com/ann/status/{id}"), id));
+        }
+    }
+
+    #[test]
+    fn native_article_preserves_paragraphs_and_distinguishes_previews() {
+        let tweet = json!({"code":200,"tweet":{"id":"42","text":"https://x.com/i/article/123",
+        "article":{"title":"Field notes","preview_text":"Teaser","content":{"blocks":[
+            {"text":" First "},{"text":" "},{"text":"Second"}
+        ]}}}});
+        let post = parse("42", &tweet).unwrap();
+        assert_eq!(post.article, "X article: Field notes\n\nFirst\n\nSecond");
+        assert!(missing_article(&post.text));
+        assert!(!missing_article(&format!("{}\n\n{}", post.text, post.article)));
+        assert_eq!(
+            article_text(&json!({"preview_text":"Teaser","title":"Notes"})),
+            "X article preview: Notes\n\nTeaser"
+        );
+    }
+
+    #[test]
+    fn article_images_use_only_the_photo_cdn() {
+        let photo = "https://pbs.twimg.com/media/a.jpg";
+        let image = json!({"media_info":{"original_img_url":photo}});
+        let post=parse("42",&json!({"code":200,"tweet":{"id":"42","text":"Hello","article":{
+            "cover_media":image,"media_entities":[image,{"media_info":{"original_img_url":"https://example.org/a.jpg"}}]
+        }}})).unwrap();
+        assert_eq!(post.media, [photo]);
+        for bad in [
+            "https://pbs.twimg.com.evil.example/a",
+            "http://pbs.twimg.com/a",
+            "https://user@pbs.twimg.com/a",
+            "https://video.twimg.com/a",
+        ] {
+            assert!(photo_url(bad).is_none());
         }
     }
 
