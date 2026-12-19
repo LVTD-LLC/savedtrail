@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items\n                    (user_id,url,title,source,saved_at,tags,author,description,published_at,context,content)\n                VALUES ($1,$2,$3,$4,COALESCE($5,now()),bookmark_tags($6),$7,$8,$9,$10,$11)\n                ON CONFLICT (user_id,url) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "TextArray",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3a003eed95dacc8fd72a49745cdced3b87a3bc20dc0894154fa5c02b1325cd6a"
+}

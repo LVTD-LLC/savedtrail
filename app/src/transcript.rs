@@ -77,12 +77,12 @@ impl Client {
         let lease = Uuid::now_v7();
         let Some(row) = sqlx::query!(
             "WITH next AS (
-            SELECT t.user_id,t.url FROM youtube_transcripts t JOIN youtube_connections c USING(user_id)
+            SELECT t.user_id,t.url FROM youtube_videos t JOIN youtube_connections c USING(user_id)
             WHERE c.transcribe AND t.public_video AND t.body IS NULL AND t.attempts<3 AND t.available_at<=now()
             AND EXISTS (SELECT FROM save_origins o WHERE (o.user_id,o.url)=(t.user_id,t.url) AND o.source='YouTube'
               AND split_part(o.external_id,':',1)=ANY(c.selected))
             ORDER BY t.available_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
-            UPDATE youtube_transcripts t SET attempts=attempts+1,lease=$1,available_at=now()+interval '6 hours'
+            UPDATE youtube_videos t SET attempts=attempts+1,lease=$1,available_at=now()+interval '6 hours'
             FROM next n WHERE (t.user_id,t.url)=(n.user_id,n.url) RETURNING t.user_id,t.url",
             lease
         )
@@ -99,8 +99,16 @@ impl Client {
         }
         tx.commit().await?;
         let text = self.generate(&row.url).await;
-        sqlx::query!("UPDATE youtube_transcripts t SET body=$4,lease=NULL WHERE user_id=$1 AND url=$2 AND lease=$3 AND public_video
-          AND EXISTS(SELECT FROM youtube_connections WHERE user_id=$1 AND transcribe)",row.user_id,row.url,lease,text).execute(pool).await?;
+        sqlx::query!(
+            "UPDATE youtube_videos t SET body=$4,lease=NULL WHERE user_id=$1 AND url=$2 AND lease=$3 AND public_video
+          AND EXISTS(SELECT FROM youtube_connections WHERE user_id=$1 AND transcribe)",
+            row.user_id,
+            row.url,
+            lease,
+            text
+        )
+        .execute(pool)
+        .await?;
         Ok(true)
     }
 }
@@ -133,7 +141,14 @@ pub async fn save(
     if body.len() > 500000 || body.contains('\0') {
         return Err(AppError::Status(StatusCode::UNPROCESSABLE_ENTITY, "Use up to 500 KB of transcript text.".into()));
     }
-    let updated=sqlx::query!("UPDATE youtube_transcripts SET body=nullif($3,''),manual=$3<>'',lease=NULL,attempts=3 WHERE user_id=$1 AND url=$2",user.id,input.url,body).execute(&state.pool).await?;
+    let updated = sqlx::query!(
+        "UPDATE youtube_videos SET body=nullif($3,''),manual=$3<>'',lease=NULL,attempts=3 WHERE user_id=$1 AND url=$2",
+        user.id,
+        input.url,
+        body
+    )
+    .execute(&state.pool)
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(AppError::Status(StatusCode::NOT_FOUND, "Video not found.".into()));
     }

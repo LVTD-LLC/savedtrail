@@ -15,14 +15,16 @@ curl -i 'https://savedtrail.com/api/v1/items?q=rust&source=github&limit=10&page=
   -H "Authorization: Bearer $SAVEDTRAIL_API_KEY"
 ```
 
-The response is a JSON array, newest first. Each item includes `title`, `url`, `source` and `saved_at` (the source save time when available, otherwise the import time, in UTC). A link already saved is not duplicated.
+The response is a JSON array, newest first. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags, folder names and playlist names. Personal notes go in `context`. The saved text goes in `content`.
 
-- **q** — All words must match across title, URL and source, ignoring case. Omit for recent links.
+Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
+
+- **q** — All words must match across bookmark fields, save and publication dates, GitHub metadata or transcripts, ignoring case. Omit for recent links.
 - **source** — `github`, `raindrop`, `youtube`, `x` or `manual`. Omit for all sources.
 - **limit** — 1 to 100. Defaults to 100.
 - **page** — Starts at 1. If the response includes `X-Next-Page`, use that number with the same filters and limit.
 
-GitHub entries in `origins` include the description in `note`, topics in `tags`, and optional `homepage`, `language`, and `license` (SPDX) fields. Search across them with `q`, for example `q=rust+mit+cli`.
+Each entry in `origins` records a source and save time. GitHub entries can also include `homepage`, `language` and `license` (SPDX). Search across them with `q`, for example `q=rust+mit+cli`.
 
 ## Authentication
 

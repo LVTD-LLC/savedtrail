@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH next AS (\n            SELECT t.user_id,t.url FROM youtube_videos t JOIN youtube_connections c USING(user_id)\n            WHERE c.transcribe AND t.public_video AND t.body IS NULL AND t.attempts<3 AND t.available_at<=now()\n            AND EXISTS (SELECT FROM save_origins o WHERE (o.user_id,o.url)=(t.user_id,t.url) AND o.source='YouTube'\n              AND split_part(o.external_id,':',1)=ANY(c.selected))\n            ORDER BY t.available_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)\n            UPDATE youtube_videos t SET attempts=attempts+1,lease=$1,available_at=now()+interval '6 hours'\n            FROM next n WHERE (t.user_id,t.url)=(n.user_id,n.url) RETURNING t.user_id,t.url",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "youtube_videos",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_videos",
+            "name": "url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9b881d69125830c104ef55dd00ee5812bef2f5326f80771b53cfdeb4569b84ef"
+}

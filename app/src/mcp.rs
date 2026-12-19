@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, imported content, source, date, tags, collections, project websites, programming languages, licenses, transcripts, notes or context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, imported content, source, date, tags, author, description, project websites, programming languages, licenses, transcripts, or personal context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","youtube","x","manual"]},
@@ -119,6 +119,18 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
             for item in &mut result.items {
                 use std::fmt::Write;
                 let _ = write!(text, "\n{} · {} · {}\n{}", item.title, item.source, item.saved_at.date(), item.url);
+                if !item.author.is_empty() {
+                    let _ = write!(text, "\nAuthor: {}", item.author);
+                }
+                if let Some(published) = item.published_at {
+                    let _ = write!(text, "\nPublished: {}", published.date());
+                }
+                if !item.tags.is_empty() {
+                    let _ = write!(text, "\nTags: {}", item.tags.join(", "));
+                }
+                if !item.description.is_empty() {
+                    let _ = write!(text, "\nDescription: {}", item.description);
+                }
                 // Keep both text and structured tool results bounded.
                 if let Some((end, _)) = item.content.char_indices().nth(500) {
                     item.content.truncate(end);
@@ -134,15 +146,7 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                     let _ = write!(text, "\nTranscript excerpt: {excerpt}");
                 }
                 for origin in item.origins.iter() {
-                    let _ = write!(
-                        text,
-                        "\n{} · {} · {} · {} · {}",
-                        origin.source,
-                        origin.saved_at,
-                        origin.collections.join(", "),
-                        origin.tags.join(", "),
-                        origin.note
-                    );
+                    let _ = write!(text, "\n{} · {}", origin.source, origin.saved_at);
                     for (label, value) in
                         [("Website", &origin.homepage), ("Language", &origin.language), ("License", &origin.license)]
                     {

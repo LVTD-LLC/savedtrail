@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,homepage,language,license)\n        VALUES ($1,'https://example.com/','GitHub','13','2023-02-01T00:00:00Z','https://maps.example.org/','C++','MIT')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6b125e5d1402389359dca7b632ee77b445828cb0cb460f327ae0aed08683697"
+}

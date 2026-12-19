@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context,tags,author)\n         VALUES ($1,$2,$3,capture_source($2),$4,bookmark_tags($5),capture_author($2))\n        ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,\n        source=CASE WHEN saved_items.source='YouTube' OR EXCLUDED.source='X'\n                    THEN EXCLUDED.source ELSE saved_items.source END,\n        tags=bookmark_tags(saved_items.tags || EXCLUDED.tags),\n        author=COALESCE(NULLIF(saved_items.author,''),EXCLUDED.author),\n        context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00b334133b903908f9176905ba4b4b75a05790816039940e92bd4f5a939a94ca"
+}

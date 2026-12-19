@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)\n            VALUES ($1,'fake',now(),$2,$3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9f7b472db97998a3e73d0e5c0d51d3303154aba69d6799a19588b4f5a7d27c1"
+}

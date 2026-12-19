@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE youtube_videos SET body=NULL,attempts=0,lease=NULL WHERE user_id=$1 AND NOT manual",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ee37833f8127a1d66d7f0a9afb88defb5cc17250956bd42cefc1e039028403e"
+}

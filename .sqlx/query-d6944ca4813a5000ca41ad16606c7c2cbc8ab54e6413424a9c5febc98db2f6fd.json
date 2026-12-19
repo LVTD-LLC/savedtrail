@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET tags='{Rust,Work,Research,geo}',description='Offline atlas',author='Ada',\n        published_at='2021-08-03T00:00:00Z' WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d6944ca4813a5000ca41ad16606c7c2cbc8ab54e6413424a9c5febc98db2f6fd"
+}

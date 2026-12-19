@@ -403,13 +403,13 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(27), "expected migrations 0001..0027");
+    assert_eq!(latest, Some(28), "expected migrations 0001..0028");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("SELECT bookmark_id, user_id, url, title FROM saved_items LIMIT 0").execute(&pool).await.unwrap();
+    sqlx::query!("SELECT bookmark_id,user_id,url,title,description,author,tags,context,content,source,saved_at,published_at,updated_at FROM saved_items LIMIT 0").fetch_all(&pool).await.unwrap();
     sqlx::query("SELECT id FROM sessions LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id, redirect_uris FROM oauth_clients LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT code_hash, code_challenge FROM oauth_codes LIMIT 0").execute(&pool).await.unwrap();
@@ -1772,22 +1772,35 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
         let (status, _, _) = send(&app, form("/library", &body, Some(session))).await;
         assert_eq!(status, StatusCode::SEE_OTHER);
     }
-    sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note)
-        VALUES ($1,'https://example.com/','Raindrop','12','2024-01-03T00:00:00Z','{Rust}','{Work / Research}','Meetup notes')", user.id)
-        .execute(&pool).await.unwrap();
-    sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license)
-        VALUES ($1,'https://example.com/','GitHub','13','2023-02-01T00:00:00Z','{geo}','{}','Offline atlas','https://maps.example.org/','C++','MIT')", user.id)
+    sqlx::query!(
+        "UPDATE saved_items SET tags='{Rust,Work,Research,geo}',description='Offline atlas',author='Ada',
+        published_at='2021-08-03T00:00:00Z' WHERE user_id=$1",
+        user.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO save_origins(user_id,url,source,external_id,saved_at)
+        VALUES ($1,'https://example.com/','Raindrop','12','2024-01-03T00:00:00Z')",
+        user.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!("INSERT INTO save_origins(user_id,url,source,external_id,saved_at,homepage,language,license)
+        VALUES ($1,'https://example.com/','GitHub','13','2023-02-01T00:00:00Z','https://maps.example.org/','C++','MIT')", user.id)
         .execute(&pool).await.unwrap();
     let capture = "title=Imported&url=https://example.com/&content=Fieldwork+observations";
     assert_eq!(send(&app, form("/library/capture/content", capture, Some(&cookie))).await.0, StatusCode::OK);
-    let edit = "url=https://example.com/&context=After+the+talk";
-    let (status, _, _) = send(&app, form("/library/context", edit, Some(&other_cookie))).await;
+    let edit = "edit=true&url=https://example.com/&context=After+the+talk&tags=Updated";
+    let (status, _, _) = send(&app, form("/library", edit, Some(&other_cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (_, _, other) = send(&app, get("/library?q=research", Some(&other_cookie))).await;
-    assert!(!other.contains("Meetup notes"));
+    assert!(!other.contains("Offline atlas"));
     let (_, _, items) = send(
         &app,
-        bearer("/api/v1/items?source=raindrop&q=rust+meetup+research+conference+2024-01+fieldwork", Some(&key)),
+        bearer("/api/v1/items?source=raindrop&q=rust+ada+research+conference+2024-01+fieldwork+2021-08", Some(&key)),
     )
     .await;
     let items: serde_json::Value = serde_json::from_str(&items).unwrap();
@@ -1795,9 +1808,16 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(items[0]["title"], "Mine");
     assert_eq!(items[0]["context"], "conference-Mine");
     assert_eq!(items[0]["content"], "Fieldwork observations");
-    assert_eq!(items[0]["origins"][0]["collections"][0], "Work / Research");
+    assert_eq!(items[0]["tags"], serde_json::json!(["Rust", "Work", "Research", "geo"]));
+    assert_eq!(items[0]["author"], "Ada");
+    assert_eq!(items[0]["description"], "Offline atlas");
+    assert_eq!(items[0]["published_at"], "2021-08-03T00:00:00Z");
+    assert!(items[0]["updated_at"].is_string());
+    for key in ["tags", "collections", "note"] {
+        assert!(items[0]["origins"][0].get(key).is_none());
+    }
     let (_, _, page) = send(&app, get("/library?q=research", Some(&cookie))).await;
-    assert!(page.contains("Meetup notes") && page.contains("#Rust"));
+    assert!(page.contains("Offline atlas") && page.contains("#Rust"));
     let query = "/library?q=maps.example.org+c%2B%2B+mit+geo+atlas";
     let (_, _, page) = send(&app, get(query, Some(&cookie))).await;
     let path = bookmark_path(&page);
@@ -1805,6 +1825,8 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(send(&app, get(path, None)).await.0, StatusCode::SEE_OTHER);
     let (status, _, page) = send(&app, get(path, Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Ada") && page.contains("Offline atlas") && page.contains("#Research"));
+    assert!(page.contains("name=\"tags\"") && page.contains("Rust\nWork\nResearch\ngeo"));
     assert!(page.contains("Open original") && page.contains(r#"target="_blank" rel="noopener noreferrer""#));
     assert!(page.contains("href=\"https://maps.example.org/\"") && page.contains("C++"));
     assert!(!send(&app, get(query, Some(&other_cookie))).await.2.contains("Offline atlas"));
@@ -1821,12 +1843,18 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     let text = found["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("https://example.com") && !text.contains("Theirs"));
     assert!(text.contains("maps.example.org") && text.contains("C++") && text.contains("MIT"));
-    assert!(text.contains("conference-Mine") && text.contains("Meetup notes"));
+    assert!(text.contains("conference-Mine") && text.contains("Offline atlas"));
     assert!(text.contains("Imported content: Fieldwork observations"));
-    let (status, _, _) = send(&app, form("/library/context", edit, Some(&cookie))).await;
+    assert!(text.contains("Ada") && text.contains("Research") && text.contains("2021-08-03"));
+    let (status, _, _) = send(&app, form("/library", edit, Some(&cookie))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (_, _, page) = send(&app, get("/library?q=talk", Some(&cookie))).await;
-    assert!(page.contains("After the talk") && page.contains("Meetup notes"));
+    assert!(
+        page.contains("After the talk")
+            && page.contains("Offline atlas")
+            && page.contains("#Updated")
+            && !page.contains("#Rust")
+    );
     let bad =
         call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"q":12}}))).await;
     assert_eq!(bad["result"]["isError"], true);
@@ -1843,13 +1871,15 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     assert_eq!(one["result"]["structuredContent"]["items"], first);
     assert_eq!(one["result"]["structuredContent"]["next_page"], 2);
 
-    let post = "title=Post&url=https://x.com/anne/status/123&content=Example&saved_at=2023-02-01T12:34:56Z";
+    let post = "title=Post&url=https://x.com/anne/status/123&content=Example&saved_at=2023-02-01T12:34:56Z&published_at=2020-07-14T11:25:00Z";
     assert_eq!(send(&app, form("/library/capture/content", post, Some(&cookie))).await.0, StatusCode::OK);
     let (status, _, posts) = send(&app, bearer("/api/v1/items?source=x", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);
     let posts: serde_json::Value = serde_json::from_str(&posts).unwrap();
     assert_eq!(posts.as_array().unwrap().len(), 1);
     assert_eq!(posts[0]["source"], "X");
+    assert_eq!(posts[0]["author"], "anne");
+    assert_eq!(posts[0]["published_at"], "2020-07-14T11:25:00Z");
     let x = call(&app, rpc("tools/call", serde_json::json!({"name":"search_saved_items","arguments":{"source":"x"}})))
         .await;
     assert_eq!(x["result"]["structuredContent"]["items"], posts);
@@ -2952,6 +2982,38 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     assert!(integrations.contains("Start background import") && integrations.contains("not a daily sync"));
     assert!(integrations.contains("YouTube") && !integrations.contains("Connect YouTube"));
     assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn bookmark_tags_round_trip_and_timestamp_tracks_changes(pool: PgPool) {
+    let (user, cookie) = settings_user(&pool, "tags@example.com").await;
+    let app = app(pool.clone());
+    let read = || async {
+        sqlx::query!("SELECT tags,updated_at,context FROM saved_items WHERE user_id=$1", user.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let link = "title=Links&url=https://example.com/&tags=+Rust+%0D%0ArUsT%0A%0AReading,+writing%0AA/B";
+    let invalid = format!("{link}&context={}", "x".repeat(4001));
+    let (status, _, body) = send(&app, form("/library", &invalid, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("Reading, writing") && body.contains("A/B"));
+    assert_eq!(send(&app, form("/library", link, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    let initial = read().await;
+    assert_eq!(initial.tags, ["Rust", "Reading, writing", "A/B"]);
+    assert_eq!(send(&app, form("/library", link, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    assert_eq!(initial.updated_at, read().await.updated_at);
+    let edit = "edit=true&url=https://example.com/&context=Mine&tags=Sketches%0Asketches";
+    assert_eq!(send(&app, form("/library", edit, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    let changed = read().await;
+    assert_eq!(changed.tags, ["Sketches"]);
+    assert_eq!(changed.context, "Mine");
+    assert!(changed.updated_at > initial.updated_at);
+    let clear = "edit=true&url=https://example.com/&context=Mine&tags=";
+    assert_eq!(send(&app, form("/library", clear, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    assert!(read().await.tags.is_empty());
 }
 
 #[cfg(feature = "auth")]

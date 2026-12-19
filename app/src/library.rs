@@ -2,7 +2,7 @@ use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
-use axum::response::{Redirect, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use maud::html;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -21,10 +21,6 @@ pub struct Search {
 pub struct Origin {
     pub source: String,
     pub saved_at: String,
-    pub tags: Vec<String>,
-    /// Each entry is a full path, from the root to the leaf.
-    pub collections: Vec<String>,
-    pub note: String,
     pub homepage: Option<String>,
     pub language: Option<String>,
     pub license: Option<String>,
@@ -42,6 +38,15 @@ pub struct Item {
     /// Text imported from the saved item, independent of the owner's notes.
     pub content: String,
     pub context: String,
+    pub author: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[cfg_attr(feature="api",schema(value_type=Option<String>,format=DateTime))]
+    pub published_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[cfg_attr(feature="api",schema(value_type=String,format=DateTime))]
+    pub updated_at: time::OffsetDateTime,
     #[cfg_attr(feature="api",schema(value_type=Vec<Origin>))]
     pub origins: sqlx::types::Json<Vec<Origin>>,
     pub title: String,
@@ -117,21 +122,17 @@ async fn lookup(
     let mut items = sqlx::query_as!(
         Item,
         r#"
-        SELECT bookmark_id,title, url, source, saved_at, context,
-          concat_ws(E'\n\n', nullif(i.content,''),
-              (SELECT string_agg(CASE WHEN $6::uuid IS NULL THEN left(o.content,10000) ELSE o.content END,
-                 E'\n\n' ORDER BY o.source,o.external_id)
-               FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND o.content<>''),
-              (SELECT t.body FROM youtube_transcripts t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
+        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,
+          concat_ws(E'\n\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),
+              (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
           ) AS "content!",
           (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))
              FROM unnest($3::text[]) word),1)-100) FOR 360)
-             FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
-          (SELECT t.manual FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,
+             FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
+          (SELECT t.manual FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
-            'source',o.source,'saved_at',o.saved_at,'tags',o.tags,
-            'homepage',o.homepage,'language',o.language,'license',o.license,
-            'collections',o.collections,'note',o.note) ORDER BY o.saved_at DESC,o.source,o.external_id)
+            'source',o.source,'saved_at',o.saved_at,
+            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i
         WHERE user_id = $1 AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
@@ -139,14 +140,14 @@ async fn lookup(
         ))
           AND NOT EXISTS (
             SELECT FROM unnest($3::text[]) AS term
-            WHERE strpos(lower(title || ' ' || url || ' ' || source || ' ' || context || ' ' || saved_at::date::text), lower(term)) = 0
+            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,
+                published_at::date,array_to_string(tags,' '))), lower(term)) = 0
             AND strpos(lower(content), lower(term)) = 0
-            AND NOT EXISTS (SELECT FROM youtube_transcripts t WHERE (t.user_id,t.url)=(i.user_id,i.url)
+            AND NOT EXISTS (SELECT FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)
                AND strpos(lower(t.body),lower(term))>0)
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
-              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.note,o.content,o.homepage,o.language,o.license,
-                  array_to_string(o.tags,' '),array_to_string(o.collections,' '))),lower(term)) > 0
+              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0
             )
           )
         ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5
@@ -175,9 +176,12 @@ async fn lookup(
     Ok(Results { items, page, next_page })
 }
 
-#[derive(Deserialize)]
-pub struct Bookmark {
-    context: Option<String>,
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct BookmarkForm {
+    edit: bool,
+    tags: String,
+    context: String,
     title: String,
     url: String,
 }
@@ -200,7 +204,7 @@ fn validate_bookmark<'a>(
             AppError::Status(StatusCode::BAD_REQUEST, "Enter a valid HTTP or HTTPS link under 1800 bytes.".into())
         })?;
     let title = title.trim();
-    if title.is_empty() || title.len() > 500 {
+    if title.is_empty() || title.len() > 500 || title.contains('\0') {
         return Err(AppError::Status(StatusCode::BAD_REQUEST, "Enter a title under 500 bytes.".into()));
     }
     Ok((url, title, checked_context(context.unwrap_or_default())?))
@@ -214,6 +218,8 @@ pub struct Capture {
     content: Option<String>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     saved_at: Option<time::OffsetDateTime>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    published_at: Option<time::OffsetDateTime>,
     edit_title: Option<String>,
     edit_context: Option<String>,
 }
@@ -251,10 +257,12 @@ pub async fn capture(
     // capture or an edit without a date must never move a bookmark forward.
     let item = sqlx::query_as!(
         Details,
-        "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at)
-         VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()))
+        "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)
+         VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()),capture_author($2),$9)
          ON CONFLICT(user_id,url) DO UPDATE SET
          source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,
+         author=COALESCE(NULLIF(saved_items.author,''),EXCLUDED.author),
+         published_at=COALESCE(saved_items.published_at,EXCLUDED.published_at),
          saved_at=LEAST(saved_items.saved_at, EXCLUDED.saved_at),
          title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
          context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,
@@ -268,7 +276,8 @@ pub async fn capture(
         input.edit_title.is_some(),
         input.edit_context.is_some(),
         content,
-        input.saved_at
+        input.saved_at,
+        input.published_at
     )
     .fetch_one(&state.pool)
     .await?;
@@ -278,23 +287,74 @@ pub async fn capture(
 pub async fn save(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
-    Form(input): Form<Bookmark>,
-) -> Result<Redirect, AppError> {
-    let (url, title, context) = validate_bookmark(&input.url, &input.title, input.context.as_deref())?;
-    sqlx::query!(
-        "INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,$2,$3,capture_source($2),$4)
+    Form(input): Form<BookmarkForm>,
+) -> Result<Response, AppError> {
+    match input.store(&state, user.id).await {
+        Ok(()) => Ok(Redirect::to("/library").into_response()),
+        Err(AppError::Status(StatusCode::BAD_REQUEST, message)) => {
+            let body = html! {
+                section class="workspace" {
+                    h1 { "Bookmark" }
+                    p class="alert" role="alert" { (message) }
+                    (bookmark_form(&input.url, (!input.edit).then_some(input.title.as_str()), &input.tags, &input.context))
+                    a href="/library" { "Back to library" }
+                }
+            };
+            Ok(crate::routes::html(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                views::layout(&state, views::Page { title: "Bookmark", path: "/library", user: Some(&user), body }),
+            ))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+impl BookmarkForm {
+    async fn store(&self, state: &SharedState, owner: Uuid) -> Result<(), AppError> {
+        if self.tags.contains('\0') || self.url.contains('\0') {
+            return Err(AppError::Status(
+                StatusCode::BAD_REQUEST,
+                "Check the link and tags for invalid characters.".into(),
+            ));
+        }
+        // One per line keeps commas and slashes in imported names intact.
+        let tags: Vec<_> = self.tags.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
+        if self.edit {
+            let context = checked_context(&self.context)?;
+            let changed = sqlx::query!(
+                "UPDATE saved_items SET context=$3,tags=bookmark_tags($4) WHERE user_id=$1 AND url=$2",
+                owner,
+                self.url,
+                context,
+                &tags as &[&str]
+            )
+            .execute(&state.pool)
+            .await?;
+            if changed.rows_affected() == 0 {
+                return Err(AppError::Status(StatusCode::NOT_FOUND, "Bookmark not found.".into()));
+            }
+            return Ok(());
+        }
+        let (url, title, context) = validate_bookmark(&self.url, &self.title, Some(&self.context))?;
+        sqlx::query!(
+            "INSERT INTO saved_items(user_id,url,title,source,context,tags,author)
+         VALUES ($1,$2,$3,capture_source($2),$4,bookmark_tags($5),capture_author($2))
         ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,
         source=CASE WHEN saved_items.source='YouTube' OR EXCLUDED.source='X'
                     THEN EXCLUDED.source ELSE saved_items.source END,
+        tags=bookmark_tags(saved_items.tags || EXCLUDED.tags),
+        author=COALESCE(NULLIF(saved_items.author,''),EXCLUDED.author),
         context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
-        user.id,
-        url.as_str(),
-        title,
-        context
-    )
-    .execute(&state.pool)
-    .await?;
-    Ok(Redirect::to("/library"))
+            owner,
+            url.as_str(),
+            title,
+            context,
+            &tags as &[&str]
+        )
+        .execute(&state.pool)
+        .await?;
+        Ok(())
+    }
 }
 
 fn checked_context(value: &str) -> Result<&str, AppError> {
@@ -304,22 +364,21 @@ fn checked_context(value: &str) -> Result<&str, AppError> {
     Ok(value.trim())
 }
 
-#[derive(Deserialize)]
-pub struct Annotation {
-    url: String,
-    context: String,
-}
-
-pub async fn annotate(
-    State(state): State<SharedState>,
-    CurrentUser(user): CurrentUser,
-    Form(input): Form<Annotation>,
-) -> Result<Redirect, AppError> {
-    let context = checked_context(&input.context)?;
-    sqlx::query!("UPDATE saved_items SET context=$3 WHERE user_id=$1 AND url=$2", user.id, input.url, context)
-        .execute(&state.pool)
-        .await?;
-    Ok(Redirect::to("/library"))
+fn bookmark_form(url: &str, title: Option<&str>, tags: &str, context: &str) -> maud::Markup {
+    html! {
+        form class="form" method="post" action="/library" {
+            @if let Some(title) = title {
+                label { "URL" input required type="url" name="url" value=(url) maxlength="1800" placeholder="https://"; }
+                label { "Title" input required name="title" value=(title) maxlength="500" placeholder="Link title"; }
+            } @else {
+                input type="hidden" name="edit" value="true";
+                input type="hidden" name="url" value=(url);
+            }
+            label { "Tags (one per line)" textarea name="tags" rows="2" placeholder="Add tags" { (tags) } }
+            label { "Your context" textarea name="context" maxlength="4000" placeholder="When, where or why did you save this?" { (context) } }
+            button class="btn btn-primary" { @if title.is_some() { "Save link" } @else { "Save changes" } }
+        }
+    }
 }
 
 pub(crate) fn symbol(source: &str) -> maud::Markup {
@@ -370,16 +429,17 @@ pub async fn detail(
                 @if post_author.is_some() {
                     p class="reader-post origin-note" {(item.content)}
                 }
+                @if post_author.is_none() && !item.author.is_empty() { p { "By " (item.author) } }
+                @if let Some(date) = item.published_at { p { "Published " time datetime=(date.date()) { (views::short_date(date)) } } }
+                @if !item.description.is_empty() { p class="origin-note" { (item.description) } }
+                @for tag in &item.tags { span class="bookmark-tag" {"#" (tag)} }
                 @for origin in item.origins.iter() {
                     div class="reader-origin" {
                         @if origin.source!=item.source {strong {(origin.source)}}
-                        @for path in &origin.collections {span {"Collection · " (path)}}
                         @if let Some(language)=&origin.language { span {(language)} }
                         @if let Some(license)=&origin.license { span {(license)} }
                         @if let Some(site) = &origin.homepage { a href=(site) target="_blank" rel="noopener noreferrer nofollow" { (site) " ↗" } }
                     }
-                    @for tag in &origin.tags {span class="bookmark-tag" {"#" (tag)}}
-                    @if !origin.note.is_empty() && origin.note!=item.context { p class="origin-note" { (origin.note) } }
                 }
             }
             @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
@@ -408,11 +468,7 @@ pub async fn detail(
                     }
                 }
             }
-            form class="form" method="post" action="/library/context" {
-                input type="hidden" name="url" value=(item.url);
-                label { "Your context" textarea name="context" maxlength="4000" placeholder="When, where or why did you save this?" { (item.context) } }
-                button class="btn btn-primary" { "Save context" }
-            }
+            (bookmark_form(&item.url, None, &item.tags.join("\n"), &item.context))
 
         }
     };
@@ -461,12 +517,7 @@ pub async fn page(
                 }
                 details class="quick-save" {
                     summary { "+ Save link" }
-                    form class="form" method="post" action="/library" {
-                        label { "URL" input required type="url" name="url" maxlength="1800" placeholder="https://"; }
-                        label { "Title" input required name="title" maxlength="500" placeholder="Link title"; }
-                        label { "Context (optional)" textarea name="context" maxlength="4000" placeholder="Where did you find this?" {} }
-                        button class="btn btn-primary" { "Save link" }
-                    }
+                    (bookmark_form("", Some(""), "", ""))
                 }
             }
             @if results.items.is_empty(){
@@ -492,10 +543,10 @@ pub async fn page(
                                     small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) }
                                     @if !item.context.is_empty(){span class="entry-context" {(item.context)}}
                                     @if !item.content.is_empty(){span class="entry-preview" {(item.content.chars().take(280).collect::<String>())}}
+                                    @if !item.description.is_empty() {small {(item.description)}}
+                                    @for tag in item.tags.iter().take(5) {span class="bookmark-tag" {"#" (tag)}}
                                     @for origin in item.origins.iter().take(3) {
-                                        @if !origin.note.is_empty() && origin.note!=item.context {small {(origin.note)}}
                                         @if let Some(language)=&origin.language {span class="bookmark-tag" {(language)}}
-                                        @for tag in origin.tags.iter().take(5) {span class="bookmark-tag" {"#" (tag)}}
                                     }
                                 }
                                 span class="entry-source" { (item.source) }

@@ -10,9 +10,13 @@ order = 0
 
 [Create an account](/sign-up), verify your email, then open [Your library](/library). Save a link by entering its title and URL.
 
-Open [Integrations](/integrations) and select **Connect GitHub** and authorize SavedTrail to import public stars. Select **Connect Raindrop** and approve access. Disconnecting removes the connection but keeps your imported links. Each source imports its full history and syncs new links daily. A URL appears once, with separate details for each import. Raindrop brings tags, collection paths and notes. GitHub brings descriptions, topics, project websites, primary languages and licenses when available.
+Open [Integrations](/integrations) to import GitHub stars, Raindrop bookmarks or selected YouTube playlists. A URL appears once even when you save it in several places.
 
-Expand the line below a link to read its source details or add your own context, like “Maya sent this after the April workshop.” Imported notes never overwrite your context. Search for words from any of these fields. Your authorized agents can read them too.
+Each bookmark has one list of tags. It combines your tags with GitHub topics, YouTube playlist names, Raindrop tags and each folder in a Raindrop collection. For example, a bookmark filed under **Reading / Rust** gets the tags **Reading** and **Rust**. Spelling differences like **Rust** and **rust** count as one tag.
+
+Open a bookmark to edit tags (one per line) and add context, like “Maya sent this after the April workshop.” A Raindrop note can fill an empty context on first import. Sync preserves your edits to that note. If you remove a tag locally, importing the same tag again can bring it back.
+
+Disconnecting GitHub or Raindrop keeps your imported links and tags. Disconnecting YouTube removes its data, including tags contributed only by YouTube. Links with your own notes or tags and links saved separately remain.
 
 ## Search from an agent
 

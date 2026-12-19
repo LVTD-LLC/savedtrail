@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO youtube_videos AS v\n                        (user_id,url,public_video,playlist_tags,owns_author,owns_description,owns_published_at)\n                    VALUES ($1,$2,$3,bookmark_tags($4),$5,$6,$7)\n                    ON CONFLICT(user_id,url) DO UPDATE SET public_video=excluded.public_video,\n                        body=CASE WHEN excluded.public_video OR v.manual THEN v.body END,\n                        playlist_tags=bookmark_tags(v.playlist_tags || excluded.playlist_tags),\n                        owns_author=v.owns_author OR excluded.owns_author,\n                        owns_description=v.owns_description OR excluded.owns_description,\n                        owns_published_at=v.owns_published_at OR excluded.owns_published_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "758957fd39fa50503f903b40d20c6724a23483dda4cb8c3da4fc202c04bfa334"
+}

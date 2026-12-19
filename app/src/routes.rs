@@ -94,7 +94,6 @@ pub fn router(state: SharedState) -> Router {
         .route("/integrations/youtube/disconnect", post(crate::youtube::disconnect))
         .route("/library/transcript", post(crate::transcript::save))
         .route("/library/capture", post(crate::library::capture))
-        .route("/library/context", post(crate::library::annotate))
         .route("/library/items/{id}", get(crate::library::detail))
         .route("/library", get(crate::library::page).post(crate::library::save))
         .route("/admin", get(crate::admin::page))
