@@ -37,6 +37,8 @@ pub struct Item {
     pub transcript_manual: Option<bool>,
     /// Text imported from the saved item, independent of the owner's notes.
     pub content: String,
+    pub x_status: Option<String>,
+    pub x_media: Vec<String>,
     pub context: String,
     pub author: String,
     pub description: String,
@@ -123,6 +125,7 @@ async fn lookup(
         Item,
         r#"
         SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,
+          x.status AS "x_status?", COALESCE(x.media,'{}') AS "x_media!",
           concat_ws(E'\n\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),
               (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
           ) AS "content!",
@@ -134,7 +137,7 @@ async fn lookup(
             'source',o.source,'saved_at',o.saved_at,
             'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
-        FROM saved_items i
+        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)
         WHERE user_id = $1 AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
@@ -186,7 +189,7 @@ pub struct BookmarkForm {
     url: String,
 }
 
-fn validate_bookmark<'a>(
+pub(crate) fn validate_bookmark<'a>(
     url: &str,
     title: &'a str,
     context: Option<&'a str>,
@@ -226,8 +229,8 @@ pub struct Capture {
 
 #[derive(Serialize)]
 pub struct Details {
-    title: String,
-    context: String,
+    pub(crate) title: String,
+    pub(crate) context: String,
 }
 
 /// A second capture must not replace the owner's notes with page text.
@@ -426,6 +429,12 @@ pub async fn detail(
                     @if host != item.source { " · " (host) }
                 }
                 h1 { (post_author.unwrap_or(&item.title)) }
+                @match item.x_status.as_deref() {
+                    Some("pending") => p { "Fetching the public post. Refresh this page to check again." },
+                    Some("unavailable") => p { "Public post unavailable. Your link is still saved." },
+                    Some("failed") => p { "Couldn’t load the post. Save the link again with the extension to retry." },
+                    _ => {},
+                }
                 @if post_author.is_some() {
                     p class="reader-post origin-note" {(item.content)}
                 }
@@ -445,6 +454,9 @@ pub async fn detail(
             @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
                 h2 { @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"} } @else {"Content"} }
                 div class="origin-note" { (item.content) }
+            }
+            @for (index, link) in item.x_media.iter().enumerate() {
+                p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
             }
             @if item.transcript_manual.is_some(){
                 @if let Some(excerpt)=&item.transcript_excerpt{
@@ -613,55 +625,75 @@ pub async fn integrations(
                 Some("disconnected") if raindrop.is_none() => div class="alert" role="status" { "Disconnected. Imported links remain in your library." },
                 _ => {}
             }
-            h2 { "Automatic imports" }
-            p { "Connect once to import your full history. New links sync daily. " } (youtube)
-            div class="connection" {
-                div {
-                    h3 { (symbol("Raindrop")) "Raindrop" }
-                    p { @if let Some(row)=raindrop { (row.label()) } @else { "All bookmarks from your collections." } }
-                }
-                @if raindrop.is_some() {
-                    form method="post" action="/integrations/raindrop/refresh" {button class="btn" {"Refresh all bookmarks"}}
-                    form method="post" action="/integrations/raindrop/disconnect" { button class="btn" { "Disconnect" } }
-                } @else if state.raindrop.is_some(){
-                    form method="post" action="/integrations/raindrop/connect" {button class="btn btn-primary" { "Connect Raindrop" }}
-                } @else {span { "Not configured" }}
-            }
-            div class="connection" {
-                div {
-                    h3 { (symbol("GitHub")) "GitHub stars" }
-                    p { @if let Some(row)=github { "@" (row.github_login.as_deref().unwrap_or_default()) " · " (row.label()) } @else { "Import your public stars. This won’t change how you sign in." } }
-                }
-                @if github.is_some(){
-                    form method="post" action="/integrations/github/disconnect" { button class="btn" { "Disconnect" } }
-                } @else if github_enabled {
-                    form method="post" action="/integrations/github/connect" {
-                        button class="btn btn-primary" { "Connect GitHub" }
+            div class="sources" {
+                (youtube)
+                section class="source" {
+                    span class="source-icon raindrop" { (symbol("Raindrop")) }
+                    div {
+                        h2 { "Raindrop" }
+                        p { @if let Some(row)=raindrop { (row.label()) } @else { "Sync bookmarks from all your collections daily." } }
                     }
-                } @else { p { "Currently unavailable." }
+                    div class="source-actions" {
+                        @if raindrop.is_some() {
+                            form method="post" action="/integrations/raindrop/refresh" {button class="btn" {"Refresh all bookmarks"}}
+                            form method="post" action="/integrations/raindrop/disconnect" { button class="btn disconnect" aria-label="Disconnect Raindrop" { "Disconnect" } }
+                        } @else if state.raindrop.is_some(){
+                            form method="post" action="/integrations/raindrop/connect" {button class="btn btn-primary" aria-label="Connect Raindrop" { "Connect" }}
+                        } @else {span { "Currently unavailable" }}
+                    }
                 }
-            }
-            h2 { "Save from Chrome" }
-            p { "Use the same Chrome profile where you’re signed in to " (views::SITE_NAME) "." }
-            div class="connection" {
-                div {
-                    h3 { (symbol("Chrome")) "Chrome extension" }
-                    p { "Pin " (views::SITE_NAME) " to your toolbar. Click it to save a page, or highlight text first to include it as context." }
+                section class="source" {
+                    span class="source-icon" { (symbol("GitHub")) }
+                    div {
+                        h2 { "GitHub stars" }
+                        p { @if let Some(row)=github { "@" (row.github_login.as_deref().unwrap_or_default()) " · " (row.label()) } @else { "Sync public stars daily without changing how you sign in." } }
+                    }
+                    div class="source-actions" {
+                        @if github.is_some(){
+                            form method="post" action="/integrations/github/disconnect" { button class="btn disconnect" aria-label="Disconnect GitHub" { "Disconnect" } }
+                        } @else if github_enabled {
+                            form method="post" action="/integrations/github/connect" {
+                                button class="btn btn-primary" aria-label="Connect GitHub" { "Connect" }
+                            }
+                        } @else { span { "Currently unavailable" } }
+                    }
                 }
-                a class="btn btn-primary" target="_blank" rel="noopener noreferrer"
-                    href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid" { "Add to Chrome" }
-            }
-            div class="connection" {
-                div {
-                    h3 { (symbol("X")) "X (Twitter) bookmarks" }
-                    p { "This is a one-time import, not a daily sync. Run it again for new bookmarks." }
-                    ol class="import-steps" {
-                        li { "With the extension installed, sign in to X and open "
-                            a href="https://x.com/i/history" target="_blank" rel="noopener noreferrer" { "History" }
-                            ". Select " strong { "Bookmarks" } " and clear any text selection." }
-                        li { "Click " (views::SITE_NAME) " in the toolbar, choose " strong { "Start background import" }
-                            " and allow temporary access when Chrome asks." }
-                        li { "Once you see " strong { "Importing X bookmarks" } ", you can close the X tab. Keep Chrome open and stay signed in to both accounts. Reopen the extension to check progress, pause or resume." }
+                section class="source" {
+                    span class="source-icon" {
+                        svg viewBox="0 0 24 24" aria-hidden="true" {
+                            path fill="#ea4335" d="M2.47 6.5A11 11 0 0 1 22 7.42H12L7.8 15.7Z" {}
+                            path fill="#34a853" d="M2.47 6.5 8 16h7l-4 6.95A11 11 0 0 1 2.47 6.5" {}
+                            path fill="#fbbc04" d="M22 7.42A11 11 0 0 1 11 22.95l6-10.4-5-5.13Z" {}
+                            circle cx="12" cy="12" r="4.6" fill="#4285f4" stroke="white" {}
+                        }
+                    }
+                    div {
+                        h2 { "Chrome extension" }
+                        p { "Save pages and highlighted text from your toolbar. Use the Chrome profile where you’re signed in to " (views::SITE_NAME) "." }
+                    }
+                    div class="source-actions" {
+                        a class="btn btn-primary" target="_blank" rel="noopener noreferrer"
+                            href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid" { "Add to Chrome" }
+                    }
+                }
+                section class="source" {
+                    span class="source-icon" { (symbol("X")) }
+                    div {
+                        h2 { "X (Twitter) bookmarks" }
+                        p { "Import with the Chrome extension. Run it again for new bookmarks." }
+                    }
+                    div class="source-actions" {
+                        a class="btn" href="https://x.com/i/history" target="_blank" rel="noopener noreferrer" { "Open X history ↗" }
+                    }
+                    details {
+                        summary { "How to import bookmarks" }
+                        ol class="import-steps" {
+                            li { "Sign in to X, open History and select " strong { "Bookmarks" } ". Clear any text selection." }
+                            li { "Click " (views::SITE_NAME) " in the toolbar, choose " strong { "Start background import" }
+                                " and allow temporary access when Chrome asks." }
+                            li { "Once you see " strong { "Importing X bookmarks" } ", you can close the X tab. Keep Chrome open and stay signed in to both accounts. Reopen the extension to check progress, pause or resume." }
+                        }
+                        p { (views::SITE_NAME) " sends post IDs to FxTwitter for public text, image descriptions and attachment links. Private or deleted posts may stay link-only." }
                     }
                 }
             }

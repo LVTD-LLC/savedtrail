@@ -156,3 +156,139 @@ async fn the_worker_role_serves_only_the_health_check() {
     let home = app.oneshot(Request::get("/").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(home.status(), StatusCode::NOT_FOUND);
 }
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn x_links_are_durable_before_the_worker_fetches_public_content(pool: sqlx::PgPool) {
+    use axum::{Json, Router, routing::get};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let calls = hits.clone();
+    let service = Router::new()
+        .route("/status/42", get(move |headers: axum::http::HeaderMap| {
+            let n = calls.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert!(headers.get(header::COOKIE).is_none() && headers.get(header::AUTHORIZATION).is_none());
+                if n == 0 {
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::Value::Null));
+                }
+                let tweet = serde_json::json!({
+                    "id":"42","text":format!("{} finalword", "🌍".repeat(10_001)),
+                    "author":{"screen_name":"ann"}, "created_timestamp":1640995200,
+                    "media":{"photos":[{"url":"https://pbs.twimg.com/media/example.jpg","altText":"blue heron"}]}
+                });
+                (StatusCode::OK, Json(serde_json::json!({"code":200,"tweet":tweet})))
+            }
+        }))
+        .route("/status/43",get(||async { StatusCode::NOT_FOUND }))
+        .route("/status/44",get(||async {
+            Json(serde_json::json!({"code":200,"tweet":{
+                "id":"44","text":"Short",
+                "media":{"photos":[{"url":"https://pbs.twimg.com/media/old.jpg","altText":"A much longer description"}]}
+            }}))
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let (mut state, router) = app(pool.clone());
+    drop(router);
+    Arc::get_mut(&mut state).unwrap().x_posts = app::x_posts::Client::new(&endpoint).unwrap();
+    let router = app::routes::router(state.clone());
+    let owner = app_auth::users::sign_up(&pool, "owner@example.com", "correct-horse".into()).await.unwrap();
+    let token = app_auth::sessions::create(&pool, owner.id, time::Duration::days(1)).await.unwrap();
+    let cookie = format!("session={token}");
+    let path = "/library/capture/x";
+    let link = "url=https://x.com/ann/status/42&post_id=42";
+    for bad in [
+        "url=https://x.com/ann/status/42&post_id=43",
+        "url=https://evil.com/ann/status/42&post_id=42",
+        "url=https://x.com/ann/status/42&post_id=42&saved_at=2999-01-01T00:00:00Z",
+    ] {
+        assert_eq!(post(&router, path, bad, &cookie).await.status(), StatusCode::BAD_REQUEST);
+    }
+    assert_ne!(post(&router, path, link, "").await.status(), StatusCode::OK);
+    assert_eq!(count(&pool, "queued").await, 0);
+    for body in [
+        link,
+        "url=https://x.com/i/web/status/42&post_id=42&saved_at=2023-01-01T00:00:00Z",
+        "url=https://x.com/ann/status/42&post_id=42&edit_title=Personal&edit_context=My+notes",
+        "url=https://x.com/ann/status/43&post_id=43",
+    ] {
+        assert_eq!(post(&router, path, body, &cookie).await.status(), StatusCode::OK);
+    }
+    assert_eq!(count(&pool, "queued").await, 2);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let links =
+        sqlx::query!("SELECT url,content FROM saved_items WHERE user_id=$1", owner.id).fetch_all(&pool).await.unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(links.iter().all(|l| l.content.is_empty() && l.url.starts_with("https://x.com/ann/")));
+
+    let legacy = "url=https://x.com/ann/status/44&title=Original&content=Previously+saved+full+text";
+    assert_eq!(post(&router, "/library/capture/content", legacy, &cookie).await.status(), StatusCode::OK);
+    let imported = "url=https://x.com/ann/status/44&post_id=44";
+    assert_eq!(post(&router, path, imported, &cookie).await.status(), StatusCode::OK);
+    assert_eq!(count(&pool, "queued").await, 3);
+
+    let (shutdown, rx) = tokio::sync::watch::channel(false);
+    let config = jobs::Config {
+        role: Role::Both,
+        concurrency: 2,
+        poll: Duration::from_millis(40),
+        shutdown: Duration::from_secs(5),
+        lease: Duration::from_secs(60),
+    };
+    let handle = tokio::spawn(jobs::Worker::new(pool.clone(), state, app::jobs::registry(), config).run(rx));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while count(&pool, "done").await != 3 {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+    shutdown.send(true).unwrap();
+    handle.await.unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    let item = sqlx::query!(
+        "SELECT title,context,saved_at,published_at,author,content FROM saved_items WHERE user_id=$1 AND url='https://x.com/ann/status/42'",
+        owner.id
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!((item.title.as_str(), item.context.as_str()), ("Personal", "My notes"));
+    assert_eq!(item.author, "ann");
+    assert_eq!(item.saved_at.year(), 2023);
+    assert_eq!(item.published_at.unwrap().year(), 2022);
+    assert!(item.content.contains("finalword") && item.content.contains("blue heron"));
+    for row in sqlx::query!("SELECT url,bookmark_id FROM saved_items WHERE user_id=$1", owner.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    {
+        let path = format!("/library/items/{}", row.bookmark_id);
+        let page = router
+            .clone()
+            .oneshot(Request::get(path).header(header::COOKIE, &cookie).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        let html =
+            String::from_utf8(axum::body::to_bytes(page.into_body(), 1024 * 1024).await.unwrap().to_vec()).unwrap();
+        match row.url.rsplit('/').next().unwrap() {
+            "42" => assert!(html.contains("https://pbs.twimg.com/media/example.jpg") && html.contains("finalword")),
+            "43" => assert!(html.contains("Public post unavailable")),
+            "44" => {
+                assert!(html.contains("Previously saved full text\n\nImage description: A much longer description"))
+            }
+            _ => panic!("unexpected bookmark"),
+        }
+    }
+    assert_eq!(post(&router, path, link, &cookie).await.status(), StatusCode::OK);
+    assert_eq!(count(&pool, "queued").await, 0);
+    assert_eq!(
+        post(&router, path, "url=https://x.com/ann/status/43&post_id=43", &cookie).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(count(&pool, "queued").await, 1);
+}

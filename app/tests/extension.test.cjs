@@ -38,11 +38,14 @@ async function collect(url, posts, highlighted = '', historyTab = null) {
 }
 
 test('capture only the matching permalink, never a reply', async () => {
-    const post = {url:'https://x.com/ann/status/8',text:'Hi 🌍'};
+    const post = {url:'https://x.com/ann/status/8',text:'Hi 🌍',publishedAt:'2024-01-02T03:04:05Z'};
     const reply = {url:'https://x.com/bob/status/9',text:'other'};
     const [item, extra] = await collect(post.url + '?s=20', [reply, post]);
-    assert.equal(item.content, post.text);
-    assert.equal(item.context, '');
+    assert.equal(item.post_id, '8');
+    assert.deepEqual(Object.keys(item).sort(), ['post_id','published_at','url']);
+    assert.deepEqual((await collect(post.url, [], 'collapsed'))[0], {url:post.url,post_id:'8'});
+    assert.equal(item.published_at, '2024-01-02T03:04:05.000Z');
+    assert.equal(item.saved_at, undefined);
     assert.equal(item.url, post.url);
     assert.equal(extra, undefined);
 });
@@ -53,8 +56,7 @@ test('bookmarks offer history mode without a selection, deduplicate by ID and ex
     const items = await collect(page, [post, post, {url:'https://evil.example/b/status/9'}], 'hi');
     assert.equal(items.length, 1);
     assert.equal(items[0].url,post.url);
-    assert.equal(items[0].content,post.text);
-    assert.equal(items[0].context,'');
+    assert.deepEqual(items[0], {url:post.url,post_id:'9'});
 });
 test('normal URLs preserve highlights and ignore post-like cards', async () => {
     const [item] = await collect('https://example.org/', [], 'my quote');
@@ -129,26 +131,25 @@ test('X History recognizes repeated tab labels and gives Likes precedence', () =
     assert.equal(selectedHistoryTab(tabs('History')), null);
 });
 
-test('X rows use the post timestamp and text, require a bookmark on the new feed and accept media only', () => {
+test('X rows use only the post timestamp link and require a bookmark on the new feed', () => {
     const {readPost} = require('../../extension/model.js');
     const url = 'https://x.com/ann/status/8';
+    const publishedAt = '2023-02-01T10:00:00Z';
     const nodes = {
-        'a[id$="-time"][href*="/status/"]': {href:url},
+        'a[id$="-time"][href*="/status/"]': {href:url,querySelector:()=>({dateTime:publishedAt})},
         '[id$="-text"]': {innerText:'Original'},
     };
     const row = {matches:()=>false, closest:()=>null, querySelector:s=>nodes[s]};
     assert.equal(readPost(row, true), null);
     nodes['[data-engagement-action="bookmark"] [aria-pressed="true"]'] = {};
-    assert.deepEqual(readPost(row, true), {url, text:'Original'});
+    assert.deepEqual(readPost(row, true), {url,publishedAt});
     delete nodes['[id$="-text"]'];
-    assert.equal(readPost(row, true), null);
-    nodes['[id$="-attachments"],[data-testid="tweetPhoto"],video,[data-testid="card.wrapper"]'] = {};
-    assert.deepEqual(readPost(row, true), {url, text:''});
+    assert.deepEqual(readPost(row, true), {url,publishedAt});
     nodes['[id$="-promoted"]'] = {};
     assert.equal(readPost(row, true), null);
     nodes['a[href*="/status/"] time'] = {closest:()=>({href:url})};
     nodes['[data-testid="tweetText"]'] = {innerText:'Legacy'};
-    assert.deepEqual(readPost({...row, matches:()=>true}, true), {url, text:'Legacy'});
+    assert.deepEqual(readPost({...row, matches:()=>true}, true), {url,publishedAt:undefined});
 });
 
 // The worker has no tabs API. The only tab interaction is a one-off snapshot
@@ -206,7 +207,7 @@ function serviceWorker({session={},local={},source=snapshot,pages=[],write}={}) 
                 return new Response('AAAAAAAAAAAAAAAAAAAAANRILg'+'x'.repeat(78)+
                     ' id:"query-1",metadata:{},name:"BookmarkTimeline",operationKind:"query",text:null,providedVariables:{__relay_internal__pv__isloggedin:true}');
             }
-            if (url === 'https://savedtrail.com/library/capture/content') {
+            if (url === 'https://savedtrail.com/library/capture/x') {
                 assert.equal(options.headers,undefined);
                 assert.equal(options.redirect,'manual');
                 const fields = Object.fromEntries(options.body);
@@ -243,8 +244,9 @@ test('the service worker imports 100 bookmarks across overlapping pages without 
     assert.deepEqual(w.requested,[undefined,'next','end']);
     assert.equal(w.saved.length,100);
     assert.equal(w.saved[52].url,'https://x.com/ann/status/53');
-    assert.equal(w.saved[52].context,'');
-    assert.equal(w.saved[52].content,'Longer');
+    assert.equal(w.saved[52].post_id,'53');
+    assert.deepEqual(Object.keys(w.saved[52]).sort(),['post_id','published_at','saved_at','url']);
+    assert.equal(w.saved[52].published_at,'2022-01-01T00:00:00.000Z');
     assert.equal(w.saved[52].saved_at,'2023-02-01T00:00:00.000Z');
     assert.deepEqual(w.session.importStatus,{phase:'complete',message:'',confirmed:100,dated:100,pages:3});
     assert.equal(w.session.bookmarkJob,undefined);
@@ -396,4 +398,38 @@ test('the progress popup on another tab never autosaves that page and requests o
     assert.equal(messages[1].bookmarks.action,'resume');
     assert.deepEqual(messages[1].bookmarks.grant.origins,['https://api.x.com/*','https://abs.twimg.com/*']);
     assert.equal(captures,0);
+});
+
+test('X selection identifies rows without reading the post text, page title or highlighted passage', () => {
+    const location = new URL('https://x.com/i/bookmarks');
+    const href = 'https://x.com/ann/status/18446744073709551614';
+    const row = {
+        matches:()=>false, closest:()=>null,
+        querySelector(selector) {
+            if (selector.includes('aria-pressed')) return {};
+            if (selector.includes('-time')) return {href};
+            if (selector.includes('-text')) assert.fail('Read the post body');
+            return null;
+        }
+    };
+    const window = {getSelection:()=>({
+        isCollapsed:false, rangeCount:1,
+        getRangeAt:()=>({intersectsNode:node=>node===row}),
+        toString:()=>assert.fail('Read the highlighted passage')
+    })};
+    const document = {querySelectorAll:()=>[row],get title(){assert.fail('Read the title')}};
+    const scope = vm.createContext({location,document,window,URL});
+    const run = script=>vm.runInContext(fs.readFileSync(require.resolve('../../extension/'+script+'.js'),'utf8'),scope);
+    run('model');
+    const result = run('read');
+    assert.equal(result.highlighted,true);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.posts)),[{url:href}]);
+});
+
+test('bulk import keeps a bare ID without an author and skips malformed IDs',async()=>{
+    const bare = {content:{item_content:{tweet_results:{result:{rest_id:'1851627802027758005'}}}}};
+    const w=serviceWorker({pages:[timeline([post('0'), post('18446744073709551616'),bare])]});
+    await w.command(startRun);
+    await w.done();
+    assert.deepEqual(w.saved,[{post_id:'1851627802027758005',url:'https://x.com/i/web/status/1851627802027758005'}]);
 });

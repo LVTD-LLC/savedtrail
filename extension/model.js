@@ -1,10 +1,14 @@
+function validPostId(id) {
+    return typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
+}
+
 function postLink(raw) {
     if (!URL.canParse(raw)) return null;
     const url = new URL(raw);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password ||
         !/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(url.host)) return null;
     const match = url.pathname.match(/^\/(\w{1,15}|i\/web)\/status\/(\d{1,20})(?:\/(?:photo|video)\/\d+)?\/?$/);
-    return match ? 'https://x.com/' + match[1] + '/status/' + match[2] : null;
+    return match && validPostId(match[2]) ? 'https://x.com/' + match[1] + '/status/' + match[2] : null;
 }
 
 function prepare({url, title, context}) {
@@ -23,11 +27,13 @@ function prepare({url, title, context}) {
     return {url: link.href, title: label, context: Array.from(context || '').slice(0, 4000).join('')};
 }
 
-function preparePost(url, text) {
-    const author = url.split('/')[3];
-    const label = author === 'i' ? 'X' : 'X · @' + author;
-    const title = label + ' — ' + (text || url.split('/').pop());
-    return {...prepare({url, title}), content:text};
+function preparePost(url, publishedAt) {
+    const fields = {url, post_id:url.split('/').pop()};
+    const published = Date.parse(publishedAt);
+    if (Number.isFinite(published) && published <= Date.now()) {
+        fields.published_at = new Date(published).toISOString();
+    }
+    return fields;
 }
 
 // X's newer timeline wraps each post in a labelled row. Quoted posts
@@ -48,10 +54,8 @@ function readPost(row, bookmarks) {
         : row.querySelector('a[id$="-time"][href*="/status/"]');
     const url = postLink(anchor?.href);
     if (!url) return null;
-    const body = row.querySelector(legacy ? '[data-testid="tweetText"]' : '[id$="-text"]');
-    const text = Array.from(body?.innerText.trim() || '').slice(0, 10000).join('');
-    if (!text && !row.querySelector('[id$="-attachments"],[data-testid="tweetPhoto"],video,[data-testid="card.wrapper"]')) return null;
-    return {url, text};
+    const publishedAt = anchor.querySelector?.('time')?.dateTime;
+    return {url, publishedAt};
 }
 
 // X also puts Bookmarks and Likes at the same /i/history URL. Never

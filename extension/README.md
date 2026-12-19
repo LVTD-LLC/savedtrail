@@ -7,7 +7,7 @@ developer account, API key or X password required.
 
 - On an HTTP(S) page click SavedTrail or use Alt+Shift+S (Option+Shift+S on Mac) to save immediately. Remap at `chrome://extensions/shortcuts`. Highlight a passage
   first to include it as context. Chrome restricts injection on some sites.
-- On a single X post the extension prefers the matching post over replies.
+- On an X post the extension saves its permalink and ID, even when the text is collapsed.
 - To backfill all bookmarks, sign in to X, open
   [History → Bookmarks](https://x.com/i/history) and clear any text selection.
   Click SavedTrail, choose **Start background import** and approve temporary
@@ -26,11 +26,15 @@ developer account, API key or X password required.
   Restarting Chrome or reloading the extension clears the checkpoint. Repeating
   a backfill is safe for existing URLs. X can change its web client. If the
   extension cannot identify the feed, stop and reload History before retrying.
-- SavedTrail saves links and up to 10,000 characters of post text
-  as **Imported content**, separate from your editable context. Missing posts,
-  collapsed text, media files, replies and folder structure may be absent.
-  To save specific posts instead, highlight text across up to 20 posts and
-  invoke SavedTrail.
+- To save specific posts, highlight text across up to 20 bookmarks and
+  invoke SavedTrail. The selection identifies the posts and stays in Chrome.
+- Chrome sends the post ID, URL and available dates. Once the links are saved,
+  the server continues processing even after Chrome closes. SavedTrail sends
+  each numeric ID to FxTwitter for public text, author, date, attachment links
+  and available image descriptions. Open the bookmark in Library to see
+  progress and the full post. Media files are not copied or OCRed.
+  Private and deleted posts can remain link-only. Run another import to
+  retry unavailable posts or fill in older partial captures.
 - During background imports, SavedTrail estimates the bookmark time from X’s
   timeline ordering when possible. It rejects dates before the post was
   published or in the future. New bookmarks without a usable date get the
@@ -57,11 +61,35 @@ cancellation or the next browser startup. Previously granted permissions
 are left alone.
 
 The extension uses ongoing permission on savedtrail.com to submit to
-`/library/capture` or `/library/capture/content`. Deploy migration 0025 and
-the content handler before using 0.1.12 for text. Deploy the server with
-`saved_at` support to store the dates sent by 0.1.13. Check sensitive URLs
-and private text before invoking the extension. Saved content becomes
+`/library/capture` or `/library/capture/x`. Deploy the server with migration
+0029 before loading 0.1.17. Check sensitive URLs and private text before invoking the extension. Saved content becomes
 searchable by your connected agents.
 
 Run `node --test app/tests/extension.test.cjs` from the repo root.
 To package, zip the manifest, HTML, JavaScript and icons at the ZIP root.
+
+## Chrome releases
+
+Bump `version` in `manifest.json` for each store update. After a successful
+production deployment, the CI workflow attaches a ready-to-upload ZIP to
+the Actions run. Pull requests never submit an extension. With all three
+repository variables configured, a new version goes to Google for normal
+review and publishes upon approval. Already published or pending versions
+are skipped. Resolve conflicting reviews in the dashboard first. Avoid
+editing the store draft while CI is submitting an update.
+
+One-time setup for the existing SavedTrail listing
+
+1. Enable the [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api/)
+   in a Google Cloud project. Create a dedicated service account and
+   [link its email in the publisher dashboard](https://developer.chrome.com/docs/webstore/service-accounts).
+2. Configure [Workload Identity Federation for GitHub Actions](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines).
+   Restrict the provider to the repository owner and repository IDs,
+   `refs/heads/main`, and the CI workflow on main. Grant only that principal
+   `roles/iam.workloadIdentityUser` on the service account. No JSON key is needed.
+3. In GitHub Settings → Secrets and variables → Actions → Variables, set
+   `CWS_PUBLISHER_ID` (publisher ID from the store dashboard),
+   `CWS_WORKLOAD_IDENTITY_PROVIDER` (full provider resource name using the
+   project number) and `CWS_SERVICE_ACCOUNT` (account email).
+4. The next production deploy submits the update. To retry, run CI manually
+   on main. This also runs checks and redeploys the server.

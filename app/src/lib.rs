@@ -71,6 +71,8 @@ pub mod vectors;
 pub mod verification;
 pub mod views;
 #[cfg(feature = "auth")]
+pub mod x_posts;
+#[cfg(feature = "auth")]
 pub mod youtube;
 
 use app_auth::AuthState;
@@ -110,6 +112,8 @@ pub struct AppState {
     pub youtube: Option<grant::Client>,
     #[cfg(feature = "auth")]
     pub transcript: Option<transcript::Client>,
+    #[cfg(feature = "auth")]
+    pub x_posts: x_posts::Client,
     /// Configured sign-in providers; each stays off until its `{ID}_CLIENT_ID`
     /// and `{ID}_CLIENT_SECRET` are set. See `social_login.rs`.
     #[cfg(feature = "social-login")]
@@ -293,6 +297,8 @@ pub fn build_configured(
         youtube: None,
         #[cfg(feature = "auth")]
         transcript: None,
+        #[cfg(feature = "auth")]
+        x_posts: x_posts::Client::new("https://api.fxtwitter.com").expect("build public X client"),
         #[cfg(feature = "social-login")]
         social_login: Default::default(),
         #[cfg(feature = "storage")]
