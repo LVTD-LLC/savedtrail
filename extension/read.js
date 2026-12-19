@@ -3,9 +3,11 @@
     const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.host);
     const historyTab = onX && /^\/i\/history(?:\/|$)/.test(location.pathname) ? selectedHistoryTab() : null;
     const isBookmarks = historyTab === 'bookmarks' || onX && /^\/i\/bookmarks(?:\/|$)/.test(location.pathname);
-    const permalink = onX && location.pathname.includes('/status/');
+    const permalink = postLink(location.href);
     const selection = window.getSelection();
-    const highlighted = selection?.toString().trim().slice(0, 10000) || '';
+    // On X we need only which rows intersect the selection, never its text.
+    const highlighted = isBookmarks || permalink ? Boolean(selection && !selection.isCollapsed && selection.rangeCount)
+        : selection?.toString().trim().slice(0, 10000) || '';
     const posts = [];
     if (isBookmarks || permalink) {
         for (const article of postRows()) {
@@ -14,5 +16,5 @@
             if (post) posts.push(post);
         }
     }
-    return {url: location.href, title: document.title, highlighted, posts, historyTab};
+    return {url: location.href, title: isBookmarks || permalink ? "" : document.title, highlighted, posts, historyTab};
 })();

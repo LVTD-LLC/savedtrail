@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO x_posts(user_id,post_id,url) VALUES ($1,$2,$3)\n         ON CONFLICT(user_id,post_id) DO UPDATE SET\n            status=CASE WHEN $4 OR x_posts.status='ready' THEN x_posts.status ELSE 'pending' END\n         RETURNING id,url,status,\n            (SELECT max(run_at) + interval '1 second' FROM jobs\n             WHERE kind=$5 AND state='queued' AND attempts=0) AS next_slot",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "x_posts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "x_posts",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "x_posts",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "next_slot",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "865c3b3870720c325f54ffd8b84a633e8c7b018095012e56448b3093fa5ab76e"
+}

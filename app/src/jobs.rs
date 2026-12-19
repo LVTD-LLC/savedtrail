@@ -84,7 +84,7 @@ impl Job for PurgeVectors {
 pub fn registry() -> Registry<SharedState> {
     let registry = Registry::new();
     #[cfg(feature = "auth")]
-    let registry = registry.register::<SendWelcomeEmail>();
+    let registry = registry.register::<SendWelcomeEmail>().register::<crate::x_posts::FetchPost>();
     #[cfg(feature = "qdrant")]
     let registry = registry.register::<PurgeVectors>();
     registry

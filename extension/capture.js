@@ -26,11 +26,12 @@ async function capture(tab) {
         if (!url) continue;
         const id = url.split('/').pop();
         if (permalink && !permalink.endsWith('/' + id)) continue;
-        items.set(id, preparePost(url, post.text));
+        items.set(id, preparePost(url, post.publishedAt));
     }
     if (items.size > 20) throw new Error('Select up to 20 posts at once.');
     if (items.size) return [...items.values()];
     if (bookmarks && !result.highlighted) return [];
     if (bookmarks) throw new Error('Select text inside a post or clear the selection to import history.');
-    return [prepare({...page, url: permalink || page.url, context: result.highlighted})];
+    if (permalink) return [preparePost(permalink)];
+    return [prepare({...page, context: result.highlighted})];
 }

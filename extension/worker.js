@@ -3,7 +3,7 @@ importScripts('model.js','x-bookmarks.js','background.js');
 // Chrome attaches the signed-in session for this permitted host. Never read
 // cookies or forward the bookmark to a sign-in or other redirect target.
 async function submit(fields) {
-    const endpoint = 'https://savedtrail.com/library/capture' + (fields.content ? '/content' : '');
+    const endpoint = 'https://savedtrail.com/library/capture' + (fields.post_id ? '/x' : '');
     const response = await fetch(endpoint, {
         method: 'POST',
         body: new URLSearchParams(fields),
@@ -14,8 +14,8 @@ async function submit(fields) {
     if (response.type === 'opaqueredirect' || response.status === 401) {
         throw new Error('Sign in at savedtrail.com/library, then retry.');
     }
-    if (response.status === 404 && fields.content) {
-        throw new Error('This SavedTrail server needs an update to store imported text. Retry after deployment.');
+    if (response.status === 404 && fields.post_id) {
+        throw new Error('This SavedTrail server needs an update to queue X posts. Retry after deployment.');
     }
     if (!response.ok) throw new Error('SavedTrail returned HTTP ' + response.status + '. Try again.');
     return response.json().catch(() => { throw new Error('Unexpected response from SavedTrail. Try again.'); });

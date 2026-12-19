@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE x_posts SET status=$2 WHERE id=$1 AND status IN ('pending','failed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82e6a479d97c005d1b19deeeef62ef65971a9d98855d941d87e61fe5eedef060"
+}

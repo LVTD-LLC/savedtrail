@@ -18,6 +18,11 @@ function editor(item, saved) {
     const link = document.createElement('small');
     link.textContent = link.title = item.url;
     section.append(link);
+    if (item.post_id) {
+        const note = document.createElement('small');
+        note.textContent = 'FxTwitter receives the post ID to fetch public text.';
+        section.append(note);
+    }
     function field(name, tag, value) {
         const label = document.createElement('label');
         label.textContent = name;
@@ -78,10 +83,10 @@ async function importPanel(tab, initial) {
         const running = phase === 'running';
         const resumable = phase === 'paused' || phase === 'failed';
         const labels = {running:'Importing X bookmarks',paused:'Paused',failed:'Import interrupted',
-            complete:'Import complete',stopped:'Import stopped',error:'Unable to start'};
+            complete:'Links saved. Check your library for post text',stopped:'Import stopped',error:'Unable to start'};
         info.textContent = state ? labels[phase] + ' · ' + state.confirmed + ' confirmed · ' +
             state.dated + ' save dates found. ' + state.message :
-            'Import all X bookmarks with post text and estimated save dates. SavedTrail runs in Chrome without opening another tab.';
+            'Save all X bookmark links and dates. SavedTrail sends post IDs to FxTwitter to fetch public content in the background.';
         footer.className = state?.message ? 'error' : '';
         footer.textContent = running ? 'You can close X and this popup. Keep Chrome open.' :
             !resumable && !history && state ? 'Open X History → Bookmarks to start another import.' :

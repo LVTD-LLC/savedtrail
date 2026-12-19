@@ -40,6 +40,7 @@ app/                 The product. Edit freely.
     social_login/github.rs  GitHub client: OAuth App code exchange, user id and primary email, token revocation
   src/transcript.rs   optional opt-in public YouTube transcription via GEMINI_API_KEY
   src/grant.rs, youtube.rs   encrypted import grants and explicit YouTube playlist sync (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)
+  src/x_posts.rs       extension X post capture and queued public FxTwitter lookups by ID
   src/jobs.rs          background job kinds and their registry (example: welcome email)
   src/billing.rs       optional hosted Stripe Checkout, subscriptions, portal and signed webhooks
   src/vectors.rs       optional Qdrant vector search: runtime Config, REST client, per-user scoping

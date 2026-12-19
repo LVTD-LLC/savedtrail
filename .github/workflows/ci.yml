@@ -32,3 +32,52 @@ jobs:
       contents: read
       packages: write
     secrets: inherit
+
+  chrome:
+    needs: deploy
+    if: >-
+      always() && !cancelled() && needs.deploy.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SUBMIT: ${{ vars.CWS_PUBLISHER_ID != '' && vars.CWS_WORKLOAD_IDENTITY_PROVIDER != '' && vars.CWS_SERVICE_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Package Chrome extension
+        id: package
+        working-directory: extension
+        run: |
+          version=$(jq -er .version manifest.json)
+          file="savedtrail-$version.zip"
+          zip -X -q "../$file" manifest.json *.html *.js *.png
+          unzip -t "../$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.file }}
+          archive: false
+          if-no-files-found: error
+      - if: env.SUBMIT != 'true'
+        run: echo "ZIP ready. Store submission is disabled. See extension/README.md for setup." >> "$GITHUB_STEP_SUMMARY"
+      - name: Authenticate to the Chrome Web Store
+        if: env.SUBMIT == 'true'
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+      - name: Submit new version for review
+        if: env.SUBMIT == 'true'
+        env:
+          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+        run: node scripts/publish-chrome.cjs

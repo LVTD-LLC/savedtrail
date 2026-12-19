@@ -71,13 +71,11 @@ function bookmarkPage(body) {
             const result = item?.tweet_results?.result;
             const post = result?.tweet ?? result;
             const id = post?.rest_id ?? post?.legacy?.id_str;
-            if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || post.legacy?.bookmarked === false) continue;
+            if (!validPostId(id) || post.legacy?.bookmarked === false) continue;
             const author = post.core?.user_results?.result;
             const name = author?.core?.screen_name ?? author?.legacy?.screen_name;
             const user = typeof name === 'string' && /^\w{1,15}$/.test(name) ? name : 'i/web';
-            const text = post.note_tweet?.note_tweet_results?.result?.text ?? post.legacy?.full_text ?? post.text;
-            const fields = preparePost('https://x.com/'+user+'/status/'+id,
-                typeof text === 'string' ? Array.from(text).slice(0,10000).join('') : '');
+            const fields = preparePost('https://x.com/'+user+'/status/'+id, post.legacy?.created_at);
             const date = bookmarkTime(entry.sortIndex ?? entry.sort_index,id,post.legacy?.created_at);
             if (date) fields.saved_at = date;
             posts.set(id,fields);

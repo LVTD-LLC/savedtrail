@@ -17,6 +17,8 @@ curl -i 'https://savedtrail.com/api/v1/items?q=rust&source=github&limit=10&page=
 
 The response is a JSON array, newest first. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags, folder names and playlist names. Personal notes go in `context`. The saved text goes in `content`.
 
+For X posts saved through the extension, `x_status` is `pending`, `ready`, `unavailable` or `failed`. For other links it is null. The worker adds public text and image descriptions to `content`. The `x_media` array holds external attachment links.
+
 Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
 
 - **q** — All words must match across bookmark fields, save and publication dates, GitHub metadata or transcripts, ignoring case. Omit for recent links.

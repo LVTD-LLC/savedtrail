@@ -719,11 +719,22 @@ Migration 0028 drops the old origin tags, collections and notes and queues a
 fresh sync for connected sources. Disconnected sources must be reconnected
 to recover those details.
 
-The Chrome extension submits visible X post text to
-`POST /library/capture/content` (up to 10,000 characters). Re-importing can
-fill missing content without replacing a longer capture or editing notes.
-Both capture endpoints accept optional RFC 3339 `published_at` and `saved_at`.
-An earlier save date corrects a prior import timestamp. The Chrome background import estimates
-this date from X bookmark ordering when available. New items without a date
-use the import time. Older context is left intact. Library and REST search return the full content.
-MCP searches the full text and returns a preview of up to 500 characters.
+### X bookmark processing
+
+Deploy migration 0029 and the server before loading extension 0.1.17.
+The extension posts the canonical URL, numeric ID and optional RFC 3339
+`published_at` and `saved_at` to `POST /library/capture/x`. The library entry,
+owner-specific ID mapping and `fetch_x_post` job commit together. The
+extension counts saved links. A worker (`JOBS_WORKER=true` or `only`) fetches
+public text, author, publication date, attachment links and available image
+descriptions via [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API).
+Only the numeric ID goes to the service. No X API key or session is required
+by the server. The worker spaces requests, checks the returned ID and retries
+temporary errors. Private, deleted and unsupported posts may remain link-only.
+
+Re-run the extension import to enrich older bookmarks or retry unavailable
+posts. Existing text survives a shorter result. Titles and notes survive
+re-import, and the earliest save date wins. Successfully processed IDs are
+skipped. The legacy `/library/capture/content` route still accepts older
+captures. Open the bookmark to read the full text. List responses
+include up to 10,000 characters, and MCP previews up to 500.

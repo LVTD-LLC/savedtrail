@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(28), "expected migrations 0001..0028");
+    assert_eq!(latest, Some(29), "expected migrations 0001..0029");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -2979,7 +2979,11 @@ async fn library_first_navigation_and_search(pool: PgPool) {
             .contains(r#"href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid""#)
     );
     assert!(integrations.contains(r#"href="https://x.com/i/history""#));
-    assert!(integrations.contains("Start background import") && integrations.contains("not a daily sync"));
+    let sources = integrations.split_once(r#"<div class="sources">"#).unwrap().1;
+    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 5);
+    assert!(!sources.contains("Automatic imports") && !sources.contains("Save from Chrome"));
+    assert!(sources.contains("Start background import") && sources.contains("Run it again for new bookmarks"));
+    assert!(sources.contains("FxTwitter"));
     assert!(integrations.contains("YouTube") && !integrations.contains("Connect YouTube"));
     assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
 }
@@ -3220,6 +3224,8 @@ async fn library_reader_and_integration_controls(pool: PgPool) {
     .await
     .unwrap();
     let page = send(&app, get("/integrations", Some(&cookie))).await.2;
+    let youtube = page.split_once("<h2>YouTube</h2>").unwrap().1.split_once("</section>").unwrap().0;
+    assert!(youtube.contains("/integrations/youtube/disconnect") && youtube.contains("/integrations/youtube/select"));
     assert!(page.contains(r#"<details class="playlist-options"><summary>Playlists to sync · 1 selected"#));
     assert!(page.contains(r#"value="LL" checked"#));
     if cfg!(feature = "mcp") {
