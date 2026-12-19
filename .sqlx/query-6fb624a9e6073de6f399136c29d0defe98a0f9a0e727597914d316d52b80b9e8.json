@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH fetched AS (\n                UPDATE x_posts SET status='ready',media=$2 WHERE id=$1 AND status IN ('pending','failed')\n                RETURNING user_id,url,post_id\n             )\n             UPDATE saved_items i SET\n                title=CASE WHEN i.title='X post ' || f.post_id THEN $3 ELSE i.title END,\n                content=concat_ws(E'\\n\\n',\n                    NULLIF(CASE WHEN char_length(i.content) <= char_length($4) THEN $4 ELSE i.content END,''),\n                    NULLIF($7,''),NULLIF($8,'')),\n                author=COALESCE(NULLIF($5,''),i.author),\n                published_at=COALESCE(i.published_at,$6)\n             FROM fetched f WHERE (i.user_id,i.url)=(f.user_id,f.url)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6fb624a9e6073de6f399136c29d0defe98a0f9a0e727597914d316d52b80b9e8"
+}

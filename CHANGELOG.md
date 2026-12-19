@@ -1,5 +1,7 @@
 # Changelog
 
+- Show X imports only after parsing, mark X connected on first success, show inline photos, and index native X articles with a fetch option for older posts.
+
 - Show repository descriptions or clean README excerpts in the library and render sanitized GitHub READMEs without remote images on bookmark pages.
 
 - Edit a bookmark’s tags in the reader. Search tags, descriptions, authors and publication dates across sources in Library, REST and MCP.

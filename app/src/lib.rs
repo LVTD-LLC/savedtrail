@@ -41,6 +41,8 @@ pub mod docs;
 mod errors;
 #[cfg(feature = "auth")]
 pub mod grant;
+#[cfg(feature = "auth")]
+mod image;
 pub mod jobs;
 #[cfg(feature = "auth")]
 mod library;

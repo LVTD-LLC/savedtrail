@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.media FROM x_posts x JOIN saved_items i USING(user_id,url)\n         WHERE user_id=$1 AND i.bookmark_id=$2 AND x.status='ready'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "x_posts",
+            "name": "media"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "986103f5300033d11da77483a6ab9314fbeaff53b3181a45af1ab26a1c9f5d45"
+}

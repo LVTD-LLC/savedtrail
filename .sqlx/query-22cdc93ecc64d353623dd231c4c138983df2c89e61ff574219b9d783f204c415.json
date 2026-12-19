@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bookmark_id FROM saved_items WHERE user_id=$1 AND url=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bookmark_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "bookmark_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "22cdc93ecc64d353623dd231c4c138983df2c89e61ff574219b9d783f204c415"
+}

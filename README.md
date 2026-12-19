@@ -730,7 +730,7 @@ public text, author, publication date, attachment links and available image
 descriptions via [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API).
 Only the numeric ID goes to the service. No X API key or session is required
 by the server. The worker spaces requests, checks the returned ID and retries
-temporary errors. Private, deleted and unsupported posts may remain link-only.
+temporary errors. Only ready posts appear in the library. Native X article text or a labeled preview is included when available. Use **Fetch X article** on an older post to request missing text without changing its notes.
 
 Re-run the extension import to enrich older bookmarks or retry unavailable
 posts. Existing text survives a shorter result. Titles and notes survive

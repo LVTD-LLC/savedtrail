@@ -31,9 +31,9 @@ developer account, API key or X password required.
 - Chrome sends the post ID, URL and available dates. Once the links are saved,
   the server continues processing even after Chrome closes. SavedTrail sends
   each numeric ID to FxTwitter for public text, author, date, attachment links
-  and available image descriptions. Open the bookmark in Library to see
-  progress and the full post. Media files are not copied or OCRed.
-  Private and deleted posts can remain link-only. Run another import to
+  and available image descriptions and X articles. Only successfully parsed
+  posts appear in Library. Photos load inline through SavedTrail on demand;
+  media files are not archived or OCRed. Run another import to
   retry unavailable posts or fill in older partial captures.
 - During background imports, SavedTrail estimates the bookmark time from X’s
   timeline ordering when possible. It rejects dates before the post was

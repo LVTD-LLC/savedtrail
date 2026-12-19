@@ -140,7 +140,8 @@ async fn lookup(
             'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)
-        WHERE user_id = $1 AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
+        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')
+          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
           AND NOT EXISTS (
@@ -431,12 +432,6 @@ pub async fn detail(
                     @if host != item.source { " · " (host) }
                 }
                 h1 { (post_author.unwrap_or(&item.title)) }
-                @match item.x_status.as_deref() {
-                    Some("pending") => p { "Fetching the public post. Refresh this page to check again." },
-                    Some("unavailable") => p { "Public post unavailable. Your link is still saved." },
-                    Some("failed") => p { "Couldn’t load the post. Save the link again with the extension to retry." },
-                    _ => {},
-                }
                 @if post_author.is_some() {
                     p class="reader-post origin-note" {(item.content)}
                 }
@@ -461,8 +456,19 @@ pub async fn detail(
                     div class="origin-note" { (item.content) }
                 }
             }
+            @if item.x_status.as_deref()==Some("ready") && crate::x_posts::missing_article(&item.content) {
+                form method="post" action={"/library/items/" (id) "/article"} {
+                    button class="btn" {"Fetch X article"}
+                    p {"Refresh in a moment. Only public articles returned by FxTwitter can be added."}
+                }
+            }
             @for (index, link) in item.x_media.iter().enumerate() {
-                p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
+                @if crate::x_posts::photo_url(link).is_some() {
+                    img class="post-photo" loading="lazy" decoding="async" alt={"X photo " (index+1)}
+                        src={"/library/items/" (id) "/photos/" (index)} ;
+                } @else {
+                    p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
+                }
             }
             @if item.transcript_manual.is_some(){
                 @if let Some(excerpt)=&item.transcript_excerpt{
@@ -511,9 +517,13 @@ pub async fn page(
     #[cfg(not(feature = "api"))]
     let _ = headers;
     let results = search(&state, user.id, &query, 30).await?;
-    let total = sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM saved_items WHERE user_id=$1"#, user.id)
-        .fetch_one(&state.pool)
-        .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM saved_items LEFT JOIN x_posts x USING(user_id,url)
+        WHERE user_id=$1 AND (x.status IS NULL OR x.status='ready')"#,
+        user.id
+    )
+    .fetch_one(&state.pool)
+    .await?;
     let body = html! {
         section class="workspace" {
             div class="work-head" {
@@ -611,6 +621,12 @@ pub async fn integrations(
     CurrentUser(user): CurrentUser,
     Query(notice): Query<Notice>,
 ) -> Result<Response, AppError> {
+    let x_connected = sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT FROM x_posts WHERE user_id=$1 AND status='ready') AS "connected!""#,
+        user.id
+    )
+    .fetch_one(&state.pool)
+    .await?;
     let sources = crate::sync::statuses(&state, user.id).await?;
     let youtube = crate::youtube::panel(
         &state,
@@ -695,7 +711,8 @@ pub async fn integrations(
                     span class="source-icon" { (symbol("X")) }
                     div {
                         h2 { "X (Twitter) bookmarks" }
-                        p { "Import with the Chrome extension. Run it again for new bookmarks." }
+                        p { @if x_connected { "Connected via Chrome. Run the extension again for new bookmarks." }
+                            @else { "Import with the Chrome extension. Run it again for new bookmarks." } }
                     }
                     div class="source-actions" {
                         a class="btn" href="https://x.com/i/history" target="_blank" rel="noopener noreferrer" { "Open X history ↗" }
@@ -708,7 +725,7 @@ pub async fn integrations(
                                 " and allow temporary access when Chrome asks." }
                             li { "Once you see " strong { "Importing X bookmarks" } ", you can close the X tab. Keep Chrome open and stay signed in to both accounts. Reopen the extension to check progress, pause or resume." }
                         }
-                        p { (views::SITE_NAME) " sends post IDs to FxTwitter for public text, image descriptions and attachment links. Private or deleted posts may stay link-only." }
+                        p { (views::SITE_NAME) " sends post IDs to FxTwitter for public posts, X articles, image descriptions and attachment links. Only successfully imported posts appear in Library." }
                     }
                 }
             }
