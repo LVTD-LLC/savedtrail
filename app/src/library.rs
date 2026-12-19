@@ -1,3 +1,5 @@
+mod readme_view;
+
 use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
 use axum::extract::{Form, Query, State};
@@ -453,7 +455,11 @@ pub async fn detail(
             }
             @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
                 h2 { @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"} } @else {"Content"} }
-                div class="origin-note" { (item.content) }
+                @if item.source == "GitHub" {
+                    div class="prose readme" { (readme_view::render(&item.content, &item.url)) }
+                } @else {
+                    div class="origin-note" { (item.content) }
+                }
             }
             @for (index, link) in item.x_media.iter().enumerate() {
                 p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
@@ -554,8 +560,17 @@ pub async fn page(
                                     strong { (item.title) }
                                     small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) }
                                     @if !item.context.is_empty(){span class="entry-context" {(item.context)}}
-                                    @if !item.content.is_empty(){span class="entry-preview" {(item.content.chars().take(280).collect::<String>())}}
-                                    @if !item.description.is_empty() {small {(item.description)}}
+                                    @if item.source == "GitHub" {
+                                        @if !item.description.is_empty() {
+                                            span class="entry-preview" {(item.description)}
+                                        } @else {
+                                            @let preview = readme_view::preview(&item.content);
+                                            @if !preview.is_empty() {span class="entry-preview" {(preview)}}
+                                        }
+                                    } @else {
+                                        @if !item.content.is_empty(){span class="entry-preview" {(item.content.chars().take(280).collect::<String>())}}
+                                        @if !item.description.is_empty() {small {(item.description)}}
+                                    }
                                     @for tag in item.tags.iter().take(5) {span class="bookmark-tag" {"#" (tag)}}
                                     @for origin in item.origins.iter().take(3) {
                                         @if let Some(language)=&origin.language {span class="bookmark-tag" {(language)}}
