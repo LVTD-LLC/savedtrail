@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT tags,collections,note,title,context,save_origins.content FROM save_origins JOIN saved_items USING(user_id,url)",
+  "query": "SELECT tags,author,description,context,saved_at,published_at FROM saved_items WHERE user_id=$1",
   "describe": {
     "columns": [
       {
@@ -9,46 +9,35 @@
         "type_info": "TextArray",
         "origin": {
           "Table": {
-            "table": "save_origins",
+            "table": "saved_items",
             "name": "tags"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "collections",
-        "type_info": "TextArray",
+        "name": "author",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "save_origins",
-            "name": "collections"
+            "table": "saved_items",
+            "name": "author"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "note",
+        "name": "description",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "save_origins",
-            "name": "note"
+            "table": "saved_items",
+            "name": "description"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "title",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "saved_items",
-            "name": "title"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
         "name": "context",
         "type_info": "Text",
         "origin": {
@@ -59,19 +48,32 @@
         }
       },
       {
-        "ordinal": 5,
-        "name": "content",
-        "type_info": "Text",
+        "ordinal": 4,
+        "name": "saved_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "save_origins",
-            "name": "content"
+            "table": "saved_items",
+            "name": "saved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "published_at"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
@@ -79,8 +81,8 @@
       false,
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "fcef111ec3a97d6b5770c9ac79f9831bda1d989b1c861cdcef912403d7436a43"
+  "hash": "bae3c9140443a4eff33a096f1f5901e09f666203d41cb97d2be215f9bf92a4ea"
 }

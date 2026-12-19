@@ -1,27 +1,27 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT collections,note FROM save_origins WHERE user_id=$1 ORDER BY collections",
+  "query": "SELECT tags,description FROM saved_items WHERE user_id=$1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "collections",
+        "name": "tags",
         "type_info": "TextArray",
         "origin": {
           "Table": {
-            "table": "save_origins",
-            "name": "collections"
+            "table": "saved_items",
+            "name": "tags"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "note",
+        "name": "description",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "save_origins",
-            "name": "note"
+            "table": "saved_items",
+            "name": "description"
           }
         }
       }
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "d63737d4278f26712a3e2a9673c860148128e7a03ae7f6a75e494b4da72e8528"
+  "hash": "e1a94e725b779a7380f72d100854fabcd74691146244c0119840643283c603d8"
 }

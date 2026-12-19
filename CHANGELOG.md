@@ -1,5 +1,7 @@
 # Changelog
 
+- Edit a bookmark’s tags in the reader. Search tags, descriptions, authors and publication dates across sources in Library, REST and MCP.
+
 - Link the published Chrome extension from Integrations and explain how to import existing X (Twitter) bookmarks separately from daily sync.
 
 - Add a confirmed library reset that disconnects automatic imports without deleting the account. Simplify bookmark pages, collapse YouTube playlist settings and copy a ready-to-paste MCP setup prompt.

@@ -151,7 +151,7 @@ async fn playlist_page(client: &Client, token: &str, id: &str, cursor: &str) -> 
     if !cursor.is_empty() {
         params.push(("pageToken", cursor))
     }
-    match list(client, token, "playlistItems", "snippet,status", &params).await {
+    match list(client, token, "playlistItems", "snippet,status,contentDetails", &params).await {
         Err(ReadError::Http(StatusCode::INTERNAL_SERVER_ERROR)) if id == SHORTS => {}
         result => return result,
     }
@@ -172,10 +172,12 @@ async fn playlist_page(client: &Client, token: &str, id: &str, cursor: &str) -> 
     for id in ids {
         let Some(info) = videos.iter().find(|v| v["id"] == id) else { continue };
         let snippet = &info["snippet"];
-        items.push(json!({"status":info["status"],"snippet":{
-            "resourceId":{"videoId":id},"title":snippet["title"],
-            "description":snippet["description"],"videoOwnerChannelTitle":snippet["channelTitle"]
-        }}));
+        items.push(
+            json!({"status":info["status"],"contentDetails":{"videoPublishedAt":snippet["publishedAt"]},"snippet":{
+                "resourceId":{"videoId":id},"title":snippet["title"],
+                "description":snippet["description"],"videoOwnerChannelTitle":snippet["channelTitle"]
+            }}),
+        );
     }
     if items.is_empty() {
         return Err(ReadError::Invalid);
@@ -339,7 +341,7 @@ pub async fn select(
     let transcribe = state.transcript.is_some() && form.iter().any(|(k, v)| k == "transcribe" && v == "yes");
     if !transcribe {
         sqlx::query!(
-            "UPDATE youtube_transcripts SET body=NULL,attempts=0,lease=NULL WHERE user_id=$1 AND NOT manual",
+            "UPDATE youtube_videos SET body=NULL,attempts=0,lease=NULL WHERE user_id=$1 AND NOT manual",
             user.id
         )
         .execute(&mut *tx)
@@ -375,7 +377,9 @@ fn video(item: &Value, playlist: &str, title: &str) -> Option<Value> {
     let channel = snippet["videoOwnerChannelTitle"].as_str().unwrap_or_default();
     let description = snippet["description"].as_str().unwrap_or_default();
     Some(json!({"_id":format!("{playlist}:{id}"),"link":format!("https://www.youtube.com/watch?v={id}"),
-        "public_video":item["status"]["privacyStatus"]=="public","title":name,"collection_path":title,"created":snippet["publishedAt"],"note":format!("{channel}\n{description}")}))
+        "public_video":item["status"]["privacyStatus"]=="public","title":name,"tags":[title],
+        "created":snippet["publishedAt"],"published_at":item["contentDetails"]["videoPublishedAt"],
+        "author":channel,"excerpt":description}))
 }
 
 struct Connection {

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH refreshed AS (\n                UPDATE save_origins SET readme_due=now()+interval '30 days'\n                WHERE user_id=$1 AND url=$2 AND source='GitHub' AND external_id=$3\n                AND EXISTS (SELECT FROM source_syncs WHERE user_id=$1 AND source='GitHub')\n                RETURNING user_id,url\n             )\n             UPDATE saved_items i SET content=$4 FROM refreshed r\n             WHERE (i.user_id,i.url)=(r.user_id,r.url) AND (i.content='' OR i.source='GitHub')\n             AND $4<>'' AND i.content<>$4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "420ff0cfb32a3970d86fe7219204938a4ed9b24ea7fb0036710282a77d54ecb2"
+}

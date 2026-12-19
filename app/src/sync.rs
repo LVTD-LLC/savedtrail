@@ -150,10 +150,10 @@ impl Directory {
         }
     }
 
-    fn path(&self, row: &Value) -> Option<String> {
+    fn collection_tags(&self, row: &Value) -> Option<Vec<String>> {
         let mut id = row["collection"]["$id"].as_i64().or_else(|| row["collectionId"].as_i64())?;
         if id == -1 {
-            return Some("Unsorted".into());
+            return Some(vec!["Unsorted".into()]);
         }
         let mut names = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -167,7 +167,7 @@ impl Directory {
             id = *next;
         }
         names.reverse();
-        Some(names.join(" / "))
+        Some(names)
     }
 }
 
@@ -222,8 +222,8 @@ impl Task {
                 *directory = fresh;
             }
             for row in &mut rows {
-                if let Some(path) = directory.path(row) {
-                    row["collection_path"] = Value::String(path);
+                if let Some(tags) = directory.collection_tags(row) {
+                    row["collection_tags"] = tags.into();
                 }
             }
             if rows.len() < 50 {
@@ -325,68 +325,124 @@ impl Task {
                 .take(500)
                 .collect();
             let saved = date.as_str().and_then(|v| OffsetDateTime::parse(v, &Rfc3339).ok());
-            let context: String = if self.source == "Raindrop" {
-                clean(item["note"].as_str().unwrap_or_default()).chars().take(4000).collect()
-            } else {
-                String::new()
-            };
-            let inserted=sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,saved_at,context) VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6) ON CONFLICT DO NOTHING",
-                self.user_id,link.as_str(),title,self.source,saved,context).execute(&mut *tx).await?;
-            // A full refresh also enriches previously imported Raindrops.
-            // Daily incremental syncs must not resurrect cleared annotations.
-            if inserted.rows_affected() == 0 && self.checkpoint.is_none() && !context.is_empty() {
-                sqlx::query!(
-                    "UPDATE saved_items SET context=$3 WHERE user_id=$1 AND url=$2 AND context=''",
-                    self.user_id,
-                    link.as_str(),
-                    context
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            if self.source == "YouTube" {
-                sqlx::query!(
-                    "INSERT INTO youtube_transcripts(user_id,url,public_video) VALUES ($1,$2,$3)
-              ON CONFLICT(user_id,url) DO UPDATE SET public_video=excluded.public_video,
-              body=CASE WHEN excluded.public_video OR youtube_transcripts.manual THEN youtube_transcripts.body END",
-                    self.user_id,
-                    link.as_str(),
-                    item["public_video"] == true
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            if self.source == "YouTube" && inserted.rows_affected() == 0 {
-                sqlx::query!(
-                    "UPDATE saved_items SET title=$3 WHERE user_id=$1 AND url=$2 AND source='YouTube'",
-                    self.user_id,
-                    link.as_str(),
-                    title
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            added += inserted.rows_affected() as i64;
             let external_id = item[id]
                 .as_str()
                 .map(clean)
                 .unwrap_or_else(|| item[id].as_i64().map(|n| n.to_string()).unwrap_or_default());
-            let mut tags: Vec<_> = item[if github { "topics" } else { "tags" }]
+            let tags: Vec<_> = item[if github { "topics" } else { "tags" }]
                 .as_array()
                 .into_iter()
+                .chain(item["collection_tags"].as_array())
                 .flatten()
                 .filter_map(Value::as_str)
-                .map(clean)
+                .map(|s| clean(s).replace(['\n', '\r'], " "))
                 .filter(|s| !s.is_empty())
                 .collect();
-            let collections: Vec<_> = item["collection_path"].as_str().map(clean).into_iter().collect();
-            for name in collections.iter().flat_map(|path| path.split(" / ")) {
-                if !name.is_empty() && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(name)) {
-                    tags.push(name.to_owned());
-                }
+            let text = |value: &Value| clean(value.as_str().unwrap_or_default());
+            let (author, description, published) = if github {
+                (text(&item["owner"]["login"]), text(&item["description"]), &item["created_at"])
+            } else {
+                (text(&item["author"]), text(&item["excerpt"]), &item["published_at"])
+            };
+            let published = published.as_str().and_then(|v| OffsetDateTime::parse(v, &Rfc3339).ok());
+            let (context, content) = if self.source == "Raindrop" {
+                (
+                    text(&item["note"]).chars().take(4000).collect::<String>(),
+                    text(&item["content"]).chars().take(10_000).collect::<String>(),
+                )
+            } else {
+                (String::new(), String::new())
+            };
+            // Merge while holding the bookmark row lock. Only seed a Raindrop
+            // note once, even if the owner subsequently clears their context.
+            let inserted = sqlx::query!(
+                "INSERT INTO saved_items
+                    (user_id,url,title,source,saved_at,tags,author,description,published_at,context,content)
+                VALUES ($1,$2,$3,$4,COALESCE($5,now()),bookmark_tags($6),$7,$8,$9,$10,$11)
+                ON CONFLICT (user_id,url) DO NOTHING",
+                self.user_id,
+                link.as_str(),
+                title,
+                self.source,
+                saved,
+                &tags,
+                author,
+                description,
+                published,
+                context,
+                content
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                == 1;
+            let added_tags;
+            let (new_tags, new_author, new_description, new_date) = if inserted {
+                added += 1;
+                (tags.as_slice(), !author.is_empty(), !description.is_empty(), published.is_some())
+            } else {
+                // A separate statement sees concurrent inserts after ON CONFLICT
+                // waits. Lock the prior values before recording YouTube ownership.
+                let change = sqlx::query!(
+                    r#"WITH prior AS (
+                        SELECT user_id,url,tags,author,description,published_at FROM saved_items
+                        WHERE user_id=$1 AND url=$2 FOR UPDATE
+                    )
+                    UPDATE saved_items i SET
+                        tags=bookmark_tags(i.tags || $5::text[]),
+                        title=CASE WHEN i.source='YouTube' AND $4='YouTube' THEN $3 ELSE i.title END,
+                        author=COALESCE(NULLIF(i.author,''),$6),
+                        description=COALESCE(NULLIF(i.description,''),$7),
+                        published_at=COALESCE(i.published_at,$8),
+                        content=COALESCE(NULLIF(i.content,''),$10),
+                        context=CASE WHEN i.context='' AND $9<>'' AND NOT EXISTS
+                            (SELECT FROM save_origins o WHERE (o.user_id,o.url,o.source)=($1,$2,'Raindrop'))
+                            THEN $9 ELSE i.context END
+                    FROM prior p WHERE (p.user_id,p.url)=(i.user_id,i.url)
+                    RETURNING CASE WHEN $4='YouTube' THEN
+                        ARRAY(SELECT unnest(i.tags) EXCEPT SELECT unnest(p.tags))
+                        ELSE '{}'::text[] END AS "added_tags!",
+                        (p.author='' AND i.author<>'') AS "added_author!",
+                        (p.description='' AND i.description<>'') AS "added_description!",
+                        (p.published_at IS NULL AND i.published_at IS NOT NULL) AS "added_date!""#,
+                    self.user_id,
+                    link.as_str(),
+                    title,
+                    self.source,
+                    &tags,
+                    author,
+                    description,
+                    published,
+                    context,
+                    content
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                added_tags = change.added_tags;
+                (added_tags.as_slice(), change.added_author, change.added_description, change.added_date)
+            };
+            if self.source == "YouTube" {
+                sqlx::query!(
+                    "INSERT INTO youtube_videos AS v
+                        (user_id,url,public_video,playlist_tags,owns_author,owns_description,owns_published_at)
+                    VALUES ($1,$2,$3,bookmark_tags($4),$5,$6,$7)
+                    ON CONFLICT(user_id,url) DO UPDATE SET public_video=excluded.public_video,
+                        body=CASE WHEN excluded.public_video OR v.manual THEN v.body END,
+                        playlist_tags=bookmark_tags(v.playlist_tags || excluded.playlist_tags),
+                        owns_author=v.owns_author OR excluded.owns_author,
+                        owns_description=v.owns_description OR excluded.owns_description,
+                        owns_published_at=v.owns_published_at OR excluded.owns_published_at",
+                    self.user_id,
+                    link.as_str(),
+                    item["public_video"] == true,
+                    new_tags,
+                    new_author,
+                    new_description,
+                    new_date
+                )
+                .execute(&mut *tx)
+                .await?;
             }
-            let description = clean(item["excerpt"].as_str().unwrap_or_default());
-            let note = clean(item[if github { "description" } else { "note" }].as_str().unwrap_or_default());
             let (site, language, license) = if github {
                 let field = |v: &Value| v.as_str().map(clean).filter(|s| !s.is_empty());
                 (
@@ -398,21 +454,26 @@ impl Task {
                 (None, None, None)
             };
             sqlx::query!(
-                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,tags,collections,note,homepage,language,license,content)
-                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10,$11,$12)
+                "WITH shared_tags AS (
+                    UPDATE youtube_videos v SET playlist_tags=ARRAY(
+                        SELECT tag FROM unnest(v.playlist_tags) tag
+                        WHERE NOT EXISTS (SELECT FROM unnest($9::text[]) incoming WHERE lower(tag)=lower(incoming))
+                    ) WHERE $3<>'YouTube' AND (v.user_id,v.url)=($1,$2) AND cardinality($9::text[])>0
+                )
+                INSERT INTO save_origins(user_id,url,source,external_id,saved_at,homepage,language,license)
+                VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8)
                 ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET
-                saved_at=COALESCE($5,save_origins.saved_at),tags=excluded.tags,
-                collections=excluded.collections,note=excluded.note,refreshed_at=now(),
-                content=CASE WHEN excluded.source='Raindrop' THEN excluded.content ELSE save_origins.content END,
+                saved_at=COALESCE($5,save_origins.saved_at),refreshed_at=now(),
                 homepage=excluded.homepage,language=excluded.language,license=excluded.license",
                 self.user_id,
                 link.as_str(),
                 self.source,
                 external_id,
                 saved,
-                &tags,
-                &collections,
-                note,site,language,license,description
+                site,
+                language,
+                license,
+                &tags
             )
             .execute(&mut *tx)
             .await?;
@@ -522,9 +583,15 @@ async fn enrich(
     let Some(url) = readme_url(&row.url) else { return Ok(true) };
     if let Some(body) = readme(request(url)).await {
         sqlx::query!(
-            "UPDATE save_origins SET content=$4,readme_due=now()+interval '30 days'
-            WHERE user_id=$1 AND url=$2 AND source='GitHub' AND external_id=$3
-            AND EXISTS (SELECT FROM source_syncs WHERE user_id=$1 AND source='GitHub')",
+            "WITH refreshed AS (
+                UPDATE save_origins SET readme_due=now()+interval '30 days'
+                WHERE user_id=$1 AND url=$2 AND source='GitHub' AND external_id=$3
+                AND EXISTS (SELECT FROM source_syncs WHERE user_id=$1 AND source='GitHub')
+                RETURNING user_id,url
+             )
+             UPDATE saved_items i SET content=$4 FROM refreshed r
+             WHERE (i.user_id,i.url)=(r.user_id,r.url) AND (i.content='' OR i.source='GitHub')
+             AND $4<>'' AND i.content<>$4",
             row.user_id,
             row.url,
             row.external_id,
@@ -621,7 +688,7 @@ mod tests {
         server.abort();
         assert!(!enrich(&pool, |_| panic!("already fetched")).await.unwrap());
         assert_eq!(
-            sqlx::query_scalar!("SELECT content FROM save_origins WHERE source='GitHub'")
+            sqlx::query_scalar!("SELECT content FROM saved_items WHERE source='GitHub'")
                 .fetch_one(&pool)
                 .await
                 .unwrap(),
@@ -709,18 +776,23 @@ mod tests {
         repo["repo"]["language"] = json!("TypeScript");
         repo["repo"]["license"] = json!({"spdx_id":"Apache-2.0"});
         repo["repo"]["description"] = json!("Run offline");
-        repo["repo"]["topics"] = json!(["cli"]);
+        repo["repo"]["topics"] = json!(["cli", "CLI", "  "]);
+        repo["repo"]["owner"] = json!({"login":"octocat"});
+        repo["repo"]["created_at"] = json!("2017-01-03T08:09:10Z");
         let mut unsafe_repo = star(1);
         unsafe_repo["repo"]["homepage"] = json!("javascript:alert(1)");
         retry.store(&pool, &[unsafe_repo, repo]).await.unwrap();
-        let data = sqlx::query!("SELECT homepage,language,license,note,tags FROM save_origins WHERE external_id='0'")
+        let data = sqlx::query!("SELECT homepage,language,license,author,description,tags,published_at,context FROM save_origins JOIN saved_items USING(user_id,url) WHERE external_id='0'")
             .fetch_one(&pool)
             .await
             .unwrap();
         assert_eq!(data.homepage.as_deref(), Some("https://tool.example.org/"));
         assert_eq!(data.language.as_deref(), Some("TypeScript"));
         assert_eq!(data.license.as_deref(), Some("Apache-2.0"));
-        assert_eq!(data.note, "Run offline");
+        assert_eq!(data.description, "Run offline");
+        assert_eq!(data.author, "octocat");
+        assert_eq!(data.published_at.unwrap().year(), 2017);
+        assert!(data.context.is_empty());
         assert_eq!(data.tags, ["cli"]);
         assert_eq!(
             sqlx::query_scalar!("SELECT count(*) FROM save_origins WHERE homepage IS NOT NULL")
@@ -744,35 +816,112 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../migrations")]
-    async fn shared_link_keeps_context_and_nested_origins(pool: sqlx::PgPool) {
+    async fn shared_link_merges_native_tags_and_keeps_context(pool: sqlx::PgPool) {
         let user = owner(&pool).await;
-        sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,context) VALUES ($1,'https://example.com/','Custom','Manual','From Maya')",user).execute(&pool).await.unwrap();
+        sqlx::query!("INSERT INTO saved_items(user_id,url,title,source,context,tags) VALUES ($1,'https://example.com/','Custom','Manual','From Maya','{Mine,Async}')",user).execute(&pool).await.unwrap();
         sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", user)
             .execute(&pool)
             .await
             .unwrap();
         let mut directory = Directory::default();
         directory.extend(vec![json!({"_id":5,"title":"Reading"}), json!({"_id":6,"title":"Rust","parent":{"$id":5}})]);
-        let mut row = json!({"_id":7,"link":"https://example.com","collection":{"$id":6},"tags":["async","rust"],"excerpt":"A useful guide","note":"Book club","created":"2025-03-01T10:00:00Z"});
-        row["collection_path"] = json!(directory.path(&row));
+        let mut row = json!({"_id":7,"link":"https://example.com","collection":{"$id":6},"tags":["async","rust"],"note":"Book club","created":"2025-03-01T10:00:00Z"});
+        row["collection_tags"] = json!(directory.collection_tags(&row));
+        row["excerpt"] = json!("Reading list");
+        row["author"] = json!("Ada");
+        row["content"] = json!("Page body");
         for _ in 0..2 {
             due(&pool).await;
             next(&pool).await.store(&pool, std::slice::from_ref(&row)).await.unwrap();
         }
         let origins = sqlx::query!(
-            "SELECT tags,collections,note,title,context,save_origins.content FROM save_origins JOIN saved_items USING(user_id,url)"
+            "SELECT tags,author,description,content,title,context FROM save_origins JOIN saved_items USING(user_id,url)"
         )
         .fetch_all(&pool)
         .await
         .unwrap();
         assert_eq!(origins.len(), 1);
         let o = &origins[0];
-        assert_eq!(o.tags, ["async", "rust", "Reading"]);
-        assert_eq!(o.collections, ["Reading / Rust"]);
-        assert_eq!(o.note, "Book club");
-        assert_eq!(o.content, "A useful guide");
+        assert_eq!(o.tags, ["Mine", "Async", "rust", "Reading"]);
+        assert_eq!(o.description, "Reading list");
+        assert_eq!(o.author, "Ada");
+        assert_eq!(o.content, "Page body");
         assert_eq!(o.context, "From Maya");
         assert_eq!(o.title, "Custom");
+        sqlx::query!("INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub','octocat')", user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut repo = star(10);
+        repo["repo"]["html_url"] = json!("https://example.com/");
+        repo["repo"]["topics"] = json!(["RUST", "cli"]);
+        next(&pool).await.store(&pool, &[repo]).await.unwrap();
+        let merged = sqlx::query!("SELECT tags,context,source FROM saved_items").fetch_one(&pool).await.unwrap();
+        assert_eq!(merged.tags, ["Mine", "Async", "rust", "Reading", "cli"]);
+        assert_eq!(merged.context, "From Maya");
+        assert_eq!(merged.source, "Manual");
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn youtube_removes_only_its_contributions_to_shared_links(pool: sqlx::PgPool) {
+        let user = owner(&pool).await;
+        sqlx::query!(
+            "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)
+            VALUES ($1,'fake',now(),$2,$3)",
+            user,
+            r#"{"LL":"Liked videos","PL":"Research"}"#,
+            Uuid::now_v7()
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)", user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let url = "https://www.youtube.com/watch?v=video_12345";
+        sqlx::query!(
+            "INSERT INTO saved_items(user_id,url,title,source,tags,author,context)
+            VALUES ($1,$2,'My link','Manual','{Personal}','Original','Keep this')",
+            user,
+            url
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let video = |playlist: &str, tag: &str| {
+            json!({"_id":format!("{playlist}:video_12345"),
+            "link":url,"tags":[tag],"author":"Channel","excerpt":"Video description",
+            "published_at":"2020-03-01T10:00:00Z"})
+        };
+        let liked = video("LL", "Liked videos");
+        next(&pool).await.store(&pool, &[liked.clone(), video("PL", "Research")]).await.unwrap();
+        due(&pool).await;
+        next(&pool).await.store(&pool, &[liked]).await.unwrap();
+        let updated = sqlx::query!("SELECT tags,description FROM saved_items WHERE user_id=$1", user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(updated.tags, ["Personal", "Liked videos"]);
+        assert_eq!(updated.description, "Video description");
+        sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        next(&pool).await.store(&pool, &[json!({"_id":55,"link":url,"tags":["liked videos"]})]).await.unwrap();
+        sqlx::query!("DELETE FROM youtube_connections WHERE user_id=$1", user).execute(&pool).await.unwrap();
+        let remaining = sqlx::query!(
+            "SELECT title,author,description,context,tags,published_at FROM saved_items WHERE user_id=$1",
+            user
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(remaining.title, "My link");
+        assert_eq!(remaining.author, "Original");
+        assert_eq!(remaining.tags, ["Personal", "Liked videos"]);
+        assert_eq!(remaining.context, "Keep this");
+        assert!(remaining.description.is_empty() && remaining.published_at.is_none());
     }
 
     #[sqlx::test(migrations = "../migrations")]
@@ -798,7 +947,16 @@ mod tests {
         );
         let second = next(&pool).await;
         assert_eq!(second.page_no, 2);
-        second.store(&pool, &[item(0), json!({"link":"javascript:alert(1)"})]).await.unwrap();
+        let mut noted = item(0);
+        noted["note"] = json!("Book club");
+        second.store(&pool, &[noted, json!({"link":"javascript:alert(1)"})]).await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar!("SELECT context FROM saved_items WHERE url='https://example.com/0'")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            "Book club"
+        );
         assert_eq!(count(&pool).await, 51);
         due(&pool).await;
         let daily = next(&pool).await;
@@ -875,7 +1033,8 @@ mod youtube_tests {
                 }
             }
             if q.contains_key("pageToken"){return Json(json!({"items":[]})).into_response()}
-            let mut page=json!({"items":[{"status":{"privacyStatus":"public"},"snippet":{"title":"A short","resourceId":{"videoId":"video_12345"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
+            assert_eq!(q["part"],"snippet,status,contentDetails");
+            let mut page=json!({"items":[{"contentDetails":{"videoPublishedAt":"2000-01-01T00:00:00Z"},"status":{"privacyStatus":"public"},"snippet":{"title":"A short","resourceId":{"videoId":"video_12345"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
             if q["playlistId"]=="LL"{page["nextPageToken"]="more".into()}
             Json(page).into_response()
         }}));
@@ -978,16 +1137,22 @@ mod youtube_tests {
         for expected in [true, true, true, true, true, false] {
             assert_eq!(step(&state, &http, &mut Directory::default()).await.unwrap(), expected);
         }
-        let origins =
-            sqlx::query!("SELECT collections,note FROM save_origins WHERE user_id=$1 ORDER BY collections", user)
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(origins.len(), 3);
-        assert_eq!(origins[2].collections, ["Saved Shorts"]);
-        assert_eq!(origins[2].note, "Creator\nExample");
-        assert_eq!(origins[1].collections, ["Research"]);
-        assert_eq!(origins[0].note, "Creator\nExample");
+        let video = sqlx::query!(
+            "SELECT tags,author,description,context,saved_at,published_at FROM saved_items WHERE user_id=$1",
+            user
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(video.tags.len(), 3);
+        for tag in ["Liked videos", "Research", "Saved Shorts"] {
+            assert!(video.tags.iter().any(|t| t == tag));
+        }
+        assert_eq!(video.author, "Creator");
+        assert_eq!(video.description, "Example");
+        assert!(video.context.is_empty());
+        assert_eq!(video.published_at.unwrap().year(), 2000);
+        assert_eq!(video.saved_at.year(), 2026);
         let model = state.transcript.as_ref().unwrap();
         assert!(!model.step(&pool).await.unwrap());
         let res = call(

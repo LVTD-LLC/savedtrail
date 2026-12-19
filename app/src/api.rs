@@ -358,7 +358,7 @@ mod tests {
 
 /// Search your bookmarks, newest first. All words must match, in any order.
 #[utoipa::path(get,path="/items",params(
-    ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, collections, project websites, programming languages, licenses, transcripts, notes or context"),
+    ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, authors, descriptions, project websites, programming languages, licenses, transcripts or context"),
     ("source"=Option<String>,Query,description="github, raindrop, youtube, x or manual"),
     ("page"=Option<u32>,Query,description="Page starting at 1"),
     ("limit"=Option<u32>,Query,description="1–100 results, default 100")

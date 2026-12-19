@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET context=$3,tags=bookmark_tags($4) WHERE user_id=$1 AND url=$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3251bf2f5b1e429e1f5eecfad9fe1bf2662b3ccaef71725c8a292ce5c6e3eb88"
+}

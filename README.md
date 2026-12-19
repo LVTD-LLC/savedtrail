@@ -703,18 +703,27 @@ mirror of edits or removals. Rate limits defer the current page; check
 Integrations for status. Existing Raindrop grants are scheduled by migration
 0019. Previously typed GitHub usernames were not retained.
 
-Migration 0021 replays connected sources. Each saved URL has owner-editable
-context; save_origins stores provider details separately per owner, URL,
-source and external ID. Raindrop tags, collection paths and notes and GitHub
-topics and descriptions are searchable and visible to authorized agents.
+### Bookmark fields
 
-Migration 0025 adds `saved_items.content` for text from any import. Use it for
-the saved material itself, `context` for the owner's notes and `save_origins`
-for provider metadata. The Chrome extension submits visible X post text to
+`saved_items` has one row per owner and URL. Imports merge tags, GitHub topics,
+Raindrop folder names and YouTube playlist names into `tags` case-insensitively.
+The first spelling wins. Users edit tags one per line. Raindrop notes seed
+empty `context` on first import. Source text belongs in `content`, summaries in
+`description` and creator names in `author`. The three timestamps distinguish
+publication, saving and the last change to the bookmark.
+
+`save_origins` records source IDs, save and refresh times, plus optional GitHub
+homepage, language, license and README refresh time. `youtube_videos` tracks transcripts and which
+fields and playlist tags YouTube contributed for cleanup on disconnect.
+Migration 0028 drops the old origin tags, collections and notes and queues a
+fresh sync for connected sources. Disconnected sources must be reconnected
+to recover those details.
+
+The Chrome extension submits visible X post text to
 `POST /library/capture/content` (up to 10,000 characters). Re-importing can
 fill missing content without replacing a longer capture or editing notes.
-Both capture endpoints accept an optional RFC 3339 `saved_at`. An earlier
-date corrects a prior import timestamp. The Chrome background import estimates
+Both capture endpoints accept optional RFC 3339 `published_at` and `saved_at`.
+An earlier save date corrects a prior import timestamp. The Chrome background import estimates
 this date from X bookmark ordering when available. New items without a date
 use the import time. Older context is left intact. Library and REST search return the full content.
 MCP searches the full text and returns a preview of up to 500 characters.
