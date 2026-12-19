@@ -16,7 +16,7 @@ default = ["auth", "google", "github", "blog", "docs", "stripe", "api", "mcp", "
 # Accounts: email-code sign-up, sign-in, passkeys, two-factor, settings, the dashboard
 # and the admin panel. Off means a public site with no accounts; the features below
 # that act on behalf of a user turn it on.
-auth = ["dep:pulldown-cmark", "dep:ammonia", "time/parsing", "reqwest/query"]
+auth = ["dep:pulldown-cmark", "time/parsing", "reqwest/query"]
 # Sign up and sign in with Google (OpenID Connect), linked from account settings.
 # Hidden until GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.
 google = ["social-login", "dep:jsonwebtoken"]
@@ -74,7 +74,6 @@ thiserror.workspace = true
 axum.workspace = true
 dotenvy.workspace = true
 maud.workspace = true
-ammonia = { version = "4", optional = true }
 pulldown-cmark = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 rust-embed.workspace = true

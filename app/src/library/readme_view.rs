@@ -1,19 +1,28 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
+use reqwest::Url;
 
-fn markdown(source: &str) -> Parser<'_> {
-    Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
+// Only render Markdown events, never imported HTML or remote images.
+// Drop the entire image subtree so badge alt text doesn't become prose.
+fn markdown(source: &str) -> impl Iterator<Item = Event<'_>> {
+    let mut images = 0;
+    Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH).filter(move |event| match event {
+        Event::Start(Tag::Image { .. }) => {
+            images += 1;
+            false
+        }
+        Event::End(TagEnd::Image) => {
+            images -= 1;
+            false
+        }
+        Event::Html(_) | Event::InlineHtml(_) => false,
+        _ => images == 0,
+    })
 }
 
-// Only needed when GitHub has no repository description. Never use a raw
-// prefix: an opening banner and badges can take up several kilobytes.
 pub(super) fn preview(source: &str) -> String {
     let mut text = String::new();
-    let mut images = 0;
     for event in markdown(source) {
         match event {
-            Event::Start(Tag::Image { .. }) => images += 1,
-            Event::End(TagEnd::Image) => images -= 1,
-            _ if images > 0 => continue,
             Event::Text(s) | Event::Code(s) => text.push_str(&s),
             Event::SoftBreak
             | Event::HardBreak
@@ -25,24 +34,36 @@ pub(super) fn preview(source: &str) -> String {
 }
 
 pub(super) fn render(source: &str, repo: &str) -> maud::Markup {
+    let base = Url::parse(&format!("{}/blob/HEAD/README.md", repo.trim_end_matches('/')))
+        .ok()
+        .filter(|url| url.scheme() == "https" && url.host_str() == Some("github.com"));
+    // Keep the label of rejected links. The only HTML events introduced
+    // here are our own Maud-escaped anchors, never the source markup.
+    let mut links = Vec::new();
+    let events = markdown(source).filter_map(|event| match event {
+        Event::Start(Tag::Link { dest_url, .. }) => {
+            let url = Url::options()
+                .base_url(base.as_ref())
+                .parse(&dest_url)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "https" | "http"));
+            links.push(url.is_some());
+            url.map(|url| {
+                Event::InlineHtml(
+                    format!(
+                        r#"<a href="{}" rel="noopener noreferrer nofollow">"#,
+                        maud::html! {(url.as_str())}.into_string()
+                    )
+                    .into(),
+                )
+            })
+        }
+        Event::End(TagEnd::Link) => links.pop().unwrap_or(false).then_some(Event::InlineHtml("</a>".into())),
+        other => Some(other),
+    });
     let mut body = String::new();
-    html::push_html(&mut body, markdown(source));
-
-    // Both Markdown links and embedded HTML are untrusted. Never request
-    // remote images (including tracking pixels) from a private library.
-    let mut sanitizer = ammonia::Builder::default();
-    sanitizer
-        .rm_tags(&["img", "area", "map"])
-        .url_schemes(["http", "https"].into())
-        .link_rel(Some("noopener noreferrer nofollow"))
-        .url_relative(ammonia::UrlRelative::Deny);
-    if let Ok(base) = reqwest::Url::parse(&format!("{}/blob/HEAD/README.md", repo.trim_end_matches('/')))
-        && base.scheme() == "https"
-        && base.host_str() == Some("github.com")
-    {
-        sanitizer.url_relative(ammonia::UrlRelative::RewriteWithBase(base));
-    }
-    maud::PreEscaped(sanitizer.clean(&body).to_string())
+    html::push_html(&mut body, events);
+    maud::PreEscaped(body)
 }
 
 #[cfg(test)]
@@ -85,7 +106,7 @@ See **our** [guide](docs/setup.md) for `install`."#;
             "https://github.com/a/b",
         )
         .into_string();
-        assert!(body.contains("<b>Hi</b>") && body.contains("&lt;img&gt;"));
+        assert!(body.contains("Hi") && body.contains("&lt;img&gt;"));
         assert!(!body.contains("script") && !body.contains("onclick") && !body.contains("evil"));
     }
 }
