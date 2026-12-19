@@ -379,6 +379,8 @@ img.account-avatar { object-fit: cover; }
 .reader-post { font-size: clamp(17px, 2vw, 20px); }
 .bookmark-reader h2, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
 .bookmark-reader h2 { font-size: 16px; margin-bottom: 10px; }
+.readme a:empty, .readme p:empty { display: none; }
+.readme > :first-child { margin-top: 0; }
 .endpoint:has(#setup-prompt:not([hidden])) { flex-wrap: wrap; }
 #setup-prompt { width: 100%; min-height: 9rem; }
 .origin-note { white-space: pre-wrap; line-height: 1.7; }

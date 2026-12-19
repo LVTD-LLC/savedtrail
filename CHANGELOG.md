@@ -1,5 +1,7 @@
 # Changelog
 
+- Show repository descriptions or clean README excerpts in the library and render sanitized GitHub READMEs without remote images on bookmark pages.
+
 - Edit a bookmark’s tags in the reader. Search tags, descriptions, authors and publication dates across sources in Library, REST and MCP.
 
 - Link the published Chrome extension from Integrations and explain how to import existing X (Twitter) bookmarks separately from daily sync.
