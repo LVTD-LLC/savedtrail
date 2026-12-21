@@ -378,8 +378,17 @@ img.account-avatar { object-fit: cover; }
 .bookmark-reader h1 { font-size: clamp(24px, 3.5vw, 34px); font-weight: 700; margin: 12px 0; line-height: 1.22; letter-spacing: -.025em; text-wrap: pretty; }
 .post-photo { display: block; max-width: 100%; height: auto; margin: 16px auto; border-radius: 12px; }
 .reader-post { font-size: clamp(17px, 2vw, 20px); }
-.bookmark-reader > h2, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
-.bookmark-reader > h2 { font-size: 16px; margin-bottom: 10px; }
+.reader-content, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
+.reader-content summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; font-size: 16px; font-weight: 600; }
+.reader-content summary::-webkit-details-marker { display: none; }
+.reader-content summary span { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--fg-muted); }
+.reader-content summary:hover span { color: var(--fg); text-decoration: underline; }
+.reader-content summary::after { content: ""; width: 7px; height: 7px; margin-right: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.reader-content[open] summary { margin-bottom: 16px; }
+.reader-content[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.reader-content[open] .reader-show, .reader-content:not([open]) .reader-hide { display: none; }
+.readme img { display: block; margin: 16px auto; }
+.readme input[type=checkbox] { width: auto; margin-right: 6px; }
 .readme a:empty, .readme p:empty { display: none; }
 .readme h1 { font-size: 26px; }
 .readme > :first-child { margin-top: 0; }

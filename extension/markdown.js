@@ -114,7 +114,20 @@ function pageMarkdown(page = location) {
         if (literal) return body;
         if (tag === 'img') {
             const alt = text(node.getAttribute('alt') || '').trim();
-            // Preserve useful descriptions without copying signed image URLs.
+            // Read only the reference. Never request an image during capture.
+            // Skip icons, tracking pixels, signed URLs and off-site hosts.
+            const small = [node.naturalWidth, node.naturalHeight, node.getAttribute('width'), node.getAttribute('height')]
+                .some(size => size > 0 && size < 48);
+            if (!small && page.protocol === 'https:') {
+                for (const raw of [node.currentSrc, node.getAttribute('data-src'), node.getAttribute('src')]) {
+                    if (!raw || raw.length > 1800 || !URL.canParse(raw, document.baseURI)) continue;
+                    const url = new URL(raw, document.baseURI);
+                    if (url.origin !== page.origin || url.port || url.search || url.hash ||
+                        !/\.(?:webp|png|jpe?g|gif|avif)$/i.test(url.pathname)) continue;
+                    const src = destination(raw);
+                    if (src) return '![' + alt + '](' + src + ')';
+                }
+            }
             return alt && alt !== document.title ? alt : '';
         }
         if (tag === 'hr') return '\n\n---\n\n';

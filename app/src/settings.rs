@@ -22,6 +22,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 pub struct Profile {
+    pub show_bookmark_content: bool,
     pub name: String,
     pub email: String,
     /// Created through a sign-in provider and has no usable password. The column
@@ -49,7 +50,7 @@ pub async fn profile(pool: &PgPool, id: Uuid) -> Result<Profile, sqlx::Error> {
     let providers: Vec<String> = Vec::new();
     sqlx::query_as!(
         Profile,
-        "SELECT name, email, passwordless, (SELECT provider FROM social_identities i WHERE i.user_id = users.id AND i.provider = ANY($2) ORDER BY i.created_at, i.provider LIMIT 1) AS provider FROM users WHERE id = $1",
+        "SELECT name, email, passwordless, show_bookmark_content, (SELECT provider FROM social_identities i WHERE i.user_id = users.id AND i.provider = ANY($2) ORDER BY i.created_at, i.provider LIMIT 1) AS provider FROM users WHERE id = $1",
         id,
         &providers
     )
@@ -130,6 +131,10 @@ impl Notice {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SettingsForm {
+    BookmarkContent {
+        #[serde(default)]
+        visibility: String,
+    },
     Profile {
         name: String,
         email: String,
@@ -419,6 +424,15 @@ pub async fn submit(
     let clearing = matches!(&form, SettingsForm::ClearLibrary { .. });
     let mut confirmation_input = None;
     let result = match form {
+        SettingsForm::BookmarkContent { visibility } => {
+            if matches!(visibility.as_str(), "show" | "hide") {
+                sqlx::query!("UPDATE users SET show_bookmark_content=$2 WHERE id=$1", user.id, visibility == "show")
+                    .execute(&state.pool)
+                    .await?;
+                return Ok(Redirect::to("/settings#bookmark-content").into_response());
+            }
+            Err(SettingsError::Validation("Choose Show or Hide for bookmark content."))
+        }
         SettingsForm::Profile { name, email, password } => {
             profile.name = name;
             profile.email = email;

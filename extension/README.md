@@ -77,9 +77,13 @@ no raw HTML. It treats layout tables as ordinary text and preserves data tables
 with header rows. Wikipedia articles, arXiv abstracts and Hacker News threads
 have additional rules to remove controls and unrelated text.
 
-Version 0.1.19 uses the updated server for Markdown display and shorter
-replacement captures. After deployment, save a page again to replace an older
-capture. Existing stored content is not changed automatically.
+Version 0.1.20 includes image links and descriptions in the Markdown.
+When you read a bookmark, your browser loads supported HTTPS images from the
+original page's site without sending a referrer. SavedTrail stores the links,
+so the images need to remain available there. Images on other hosts, icons
+and signed URLs are skipped. Older captures with a standalone image link
+can display it automatically. For other missing figures, save the page again.
+Your title and notes are preserved.
 
 Run `node --test app/tests/extension*.test.cjs` from the repo root.
 The DOM test runs when Chrome or Chromium is installed.
