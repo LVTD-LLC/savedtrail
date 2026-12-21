@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH incoming AS (\n            SELECT * FROM UNNEST($2::text[],$3::text[],$4::timestamptz[],$5::text[],$6::text[],$7::text[],$8::timestamptz[])\n                AS t(url,title,saved_at,tag,author,content,published_at)\n        ), added AS (\n            INSERT INTO saved_items(user_id,url,title,source,saved_at,tags,author,content,published_at)\n            SELECT $1,url,title,'Reddit',saved_at,bookmark_tags(ARRAY[tag]),author,content,published_at FROM incoming\n            ON CONFLICT(user_id,url) DO NOTHING RETURNING url\n        ), merged AS (\n            UPDATE saved_items i SET tags=bookmark_tags(i.tags || n.tag),\n                saved_at=LEAST(i.saved_at,n.saved_at),\n                author=COALESCE(NULLIF(i.author,''),n.author),\n                published_at=COALESCE(i.published_at,n.published_at),\n                title=CASE WHEN i.source='Reddit' THEN n.title ELSE i.title END,\n                content=CASE WHEN n.content<>'' AND (i.source='Reddit' OR i.content='') THEN n.content ELSE i.content END\n            FROM incoming n WHERE i.user_id=$1 AND i.url=n.url\n        )\n        SELECT count(*) AS \"added!\" FROM added",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "added!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ac06ee289c01c4e6809fa2b93ab5dc3ddc5a77749582ed8d66fe559baa9de341"
+}

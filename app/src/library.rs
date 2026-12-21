@@ -117,11 +117,11 @@ async fn lookup(
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
-        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x" | "chrome")
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x" | "reddit" | "chrome")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
-            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x, chrome or manual, limit 1–100 and page starting at 1."
+            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x, reddit, chrome or manual, limit 1–100 and page starting at 1."
                 .into(),
         ));
     }
@@ -409,6 +409,15 @@ pub(crate) fn symbol(source: &str) -> maud::Markup {
         "Raindrop" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {} }}
         }
+        "Reddit" => html! {
+            svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {
+                path fill-rule="evenodd" d="M12 8c4.4 0 8 2.7 8 6s-3.6 6-8 6-8-2.7-8-6 3.6-6 8-6ZM9 12.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" {}
+                path fill="none" stroke="currentColor" stroke-width="1.6" d="m12 8 1-4.5 4 1" {}
+                circle cx="18.5" cy="4.8" r="1.7" {}
+                circle cx="4.6" cy="10.6" r="1.9" {}
+                circle cx="19.4" cy="10.6" r="1.9" {}
+            }
+        },
         "Chrome" => html! {
             svg viewBox="0 0 24 24" aria-hidden="true" {
                 path fill="#ea4335" d="M2.47 6.5A11 11 0 0 1 22 7.42H12L7.8 15.7Z" {}
@@ -474,7 +483,7 @@ pub async fn detail(
                         span class="reader-hide" { "Hide" }
                     }
                     @if has_text {
-                        @if item.source == "GitHub" || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
+                        @if matches!(item.source.as_str(), "GitHub" | "Reddit") || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
                             div class="prose readme" { (markdown_view::render(&item.content, url.as_ref(), item.source == "GitHub")) }
                         } @else {
                             div class="origin-note" .reader-post[post_author.is_some()] { (item.content) }
@@ -565,7 +574,7 @@ pub async fn page(
             }
             div class="tools-row" {
                 nav aria-label="Filter by source" {
-                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("chrome","Chrome"),("manual","Manual")] {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("reddit","Reddit"),("chrome","Chrome"),("manual","Manual")] {
                         a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
                     }
                 }
@@ -579,7 +588,7 @@ pub async fn page(
                     @if total==0 {
                         (symbol("Manual"))
                         h2 { "Your first bookmark goes here." }
-                        p { "Save a link above or import bookmarks from Raindrop, YouTube and GitHub." }
+                        p { "Save a link above or import bookmarks from Raindrop, YouTube, GitHub and Reddit." }
                         a href="/integrations" { "Choose a source →" }
                     } @else {
                         h2 { "No bookmarks found." }
@@ -605,7 +614,7 @@ pub async fn page(
                                         }
                                     } @else {
                                         @if !item.content.is_empty() {
-                                            @let preview = if item.source == "Manual" && item.transcript_excerpt.is_none() {
+                                            @let preview = if item.source == "Reddit" || item.source == "Manual" && item.transcript_excerpt.is_none() {
                                                 markdown_view::preview(&item.content)
                                             } else {
                                                 item.content.chars().take(280).collect::<String>()
@@ -662,6 +671,7 @@ pub async fn integrations(
     .await?;
     let sources = crate::sync::statuses(&state, user.id).await?;
     let chrome = crate::browser_bookmarks::summary(&state, user.id).await?;
+    let reddit = crate::reddit::summary(&state, user.id).await?;
     let youtube = crate::youtube::panel(
         &state,
         user.id,
@@ -774,6 +784,30 @@ pub async fn integrations(
                             li { "Once you see " strong { "Importing X bookmarks" } ", you can close the X tab. Keep Chrome open and stay signed in to both accounts. Reopen the extension to check progress, pause or resume." }
                         }
                         p { (views::SITE_NAME) " sends post IDs to FxTwitter for public posts, X articles, image descriptions and attachment links. Only successfully imported posts appear in Library." }
+                    }
+                }
+                section class="source" {
+                    span class="source-icon" { (symbol("Reddit")) }
+                    div {
+                        h2 { "Reddit saved" }
+                        p { @if reddit.items > 0 {
+                                (reddit.items) " posts and comments imported"
+                                @if let Some(at)=reddit.last_import { " · last import " (views::short_date(at)) }
+                                ". Run the extension again for new saves."
+                            } @else { "Import saved posts and comments with the Chrome extension. Run it again for new saves." } }
+                    }
+                    div class="source-actions" {
+                        a class="btn" href="https://www.reddit.com/user/me/saved" target="_blank" rel="noopener noreferrer" { "Open Reddit saved ↗" }
+                    }
+                    details {
+                        summary { "How to import saved items" }
+                        ol class="import-steps" {
+                            li { "Sign in to Reddit and open your profile’s " strong { "Saved" } " page." }
+                            li { "Click " (views::SITE_NAME) " in the toolbar, choose " strong { "Start background import" }
+                                " and allow temporary access to reddit.com when Chrome asks." }
+                            li { "Once you see " strong { "Importing Reddit saved items" } ", you can close the Reddit tab. Keep Chrome open and stay signed in to both accounts." }
+                        }
+                        p { "Chrome reads the list with your Reddit sign-in. " (views::SITE_NAME) " receives each item’s link, title, text, author, community and date, never your Reddit password or cookies. Reddit lists only your most recent saves, about 1,000. Items already in Library stay after they drop off that list." }
                     }
                 }
             }

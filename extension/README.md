@@ -47,6 +47,20 @@ developer account, API key or X password required.
   Restarting Chrome or reloading the extension clears the checkpoint. Repeating
   a backfill is safe for existing URLs. X can change its web client. If the
   extension cannot identify the feed, stop and reload History before retrying.
+- To import Reddit saved posts and comments, sign in to Reddit and open
+  your profile's **Saved** page. Click SavedTrail, choose **Start background
+  import** and approve temporary access to reddit.com. Once the popup shows
+  **Importing Reddit saved items**, you can close the page and popup. The
+  service worker reads the JSON view of your saved list with your Reddit
+  sign-in, up to 100 items every two seconds. It never opens a tab, scrolls,
+  votes, saves or unsaves. Each item's link, title, text (up to 10,000
+  characters), author, community and publication date go to SavedTrail. The
+  community becomes an `r/…` tag. Removed posts keep their link and title.
+  Reddit lists only your most recent saves, about 1,000, and does not say
+  when you saved them, so items get the import time in Reddit's order.
+  Pause, resume and stop work as they do for X. Run the import again for
+  new saves. Items already in Library are updated, not duplicated, and stay
+  after they drop off Reddit's list.
 - To save specific posts, highlight text across up to 20 bookmarks and
   invoke SavedTrail. The selection identifies the posts and stays in Chrome.
 - Chrome sends the post ID, URL and available dates. Once the links are saved,
@@ -75,6 +89,11 @@ Chrome supplies the signed-in session. The worker reads the public X web
 client files as text to identify the bookmark query. No remote code is run.
 Only bookmark fields go to SavedTrail. No credentials are stored or logged.
 
+A Reddit import requests optional access to www.reddit.com only. It needs
+no cookie permission and reads no Reddit cookie. Chrome attaches the
+signed-in session to two read-only requests: the saved list and, when the
+address does not name the account, `/api/me.json`.
+
 Bookmark IDs, pagination cursors, public script URLs and progress stay in
 extension session memory. The worker stores the list of newly granted
 permissions locally so it can relinquish them on pause, failure, completion,
@@ -86,8 +105,8 @@ turn it on. The extension stores a checksum per bookmark ID locally to send
 only what changed. The X import neither requests nor releases this permission.
 
 The extension uses ongoing permission on savedtrail.com to submit to
-`/library/capture`, `/library/capture/content`, `/library/capture/x` or
-`/library/capture/bookmarks`. The
+`/library/capture`, `/library/capture/content`, `/library/capture/x`,
+`/library/capture/bookmarks` or `/library/capture/reddit`. The
 converter runs only when saving a page, skips X and Twitter, and sends
 no raw HTML. It treats layout tables as ordinary text and preserves data tables
 with header rows. Wikipedia articles, arXiv abstracts and Hacker News threads

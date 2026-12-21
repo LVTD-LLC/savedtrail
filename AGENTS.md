@@ -42,6 +42,7 @@ app/                 The product. Edit freely.
   src/grant.rs, youtube.rs   encrypted import grants and explicit YouTube playlist sync (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)
   src/x_posts.rs       extension X post capture and queued public FxTwitter lookups by ID
   src/browser_bookmarks.rs  Chrome bookmark batches from the extension: links, folder tags and save dates
+  src/reddit.rs        Reddit saved posts and comments in batches from the extension; the server never calls Reddit
   src/jobs.rs          background job kinds and their registry (example: welcome email)
   src/billing.rs       optional hosted Stripe Checkout, subscriptions, portal and signed webhooks
   src/vectors.rs       optional Qdrant vector search: runtime Config, REST client, per-user scoping

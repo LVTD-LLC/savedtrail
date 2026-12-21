@@ -2980,7 +2980,8 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     );
     assert!(integrations.contains(r#"href="https://x.com/i/history""#));
     let sources = integrations.split_once(r#"<div class="sources">"#).unwrap().1;
-    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 6);
+    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 7);
+    assert!(sources.contains("Reddit saved") && sources.contains(r#"href="https://www.reddit.com/user/me/saved""#));
     assert!(sources.contains("Chrome bookmarks") && sources.contains("Turn on bookmark sync"));
     assert!(!sources.contains("Automatic imports") && !sources.contains("Save from Chrome"));
     assert!(sources.contains("Start background import") && sources.contains("Run it again for new bookmarks"));
@@ -3356,6 +3357,104 @@ async fn chrome_bookmark_batches_merge_folders_dates_and_existing_notes(pool: Pg
     assert!(page.contains("2 links synced"));
     let (_, _, page) = send(&app, get("/integrations", Some(&other))).await;
     assert!(page.contains("Turn on bookmark sync") && !page.contains("links synced"));
+
+    for bad in [serde_json::json!({"items":[]}), serde_json::json!({"items":vec![batch["items"][0].clone(); 51]})] {
+        assert_eq!(send(&app, json_post(path, &bad, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn reddit_saved_batches_keep_text_and_merge_with_existing_bookmarks(pool: PgPool) {
+    let (user, cookie) = settings_user(&pool, "first@example.com").await;
+    let (_, other) = settings_user(&pool, "second@example.com").await;
+    let app = app(pool.clone());
+    let path = "/library/capture/reddit";
+    let post = "https://www.reddit.com/r/rust/comments/1abc/why_rust/";
+    let comment = "https://www.reddit.com/r/rust/comments/1abc/why_rust/k9xyz/";
+    let kept = "https://www.reddit.com/r/birding/comments/2def/owls/";
+    let note = format!("title=Mine&url={kept}&context=My+notes&content=Page+text");
+    assert_eq!(send(&app, form("/library/capture/content", &note, Some(&cookie))).await.0, StatusCode::OK);
+    let batch = serde_json::json!({"items":[
+        {"id":"t3_1abc","url":post,"title":"Why Rust","content":"Because **safety**.","author":"ferris",
+         "subreddit":"rust","saved_at":"2024-01-02T03:04:05Z","published_at":"2023-11-14T22:13:20Z"},
+        {"id":"t1_k9xyz","url":comment,"title":"Comment on: Why Rust","content":"Good point.","author":"crab-fan","subreddit":"rust"},
+        {"id":"t3_2def","url":kept,"title":"Owls","content":"From Reddit","author":"[deleted]","subreddit":"birding",
+         "saved_at":"2019-05-06T07:08:09Z"},
+        {"id":"t3_1abc","url":post,"title":"Duplicate"},
+        {"id":"t3_zzz","url":"https://example.com/r/rust/comments/zzz/x/","title":"Elsewhere"},
+        {"id":"t3_9xyz","url":"https://www.reddit.com/r/rust/comments/other/x/","title":"Wrong ID"},
+        {"id":"t3_long","url":"https://www.reddit.com/r/rust/comments/long/x/","title":"Too long","content":"x".repeat(10_001)}
+    ]});
+    assert_ne!(send(&app, json_post(path, &batch, None)).await.0, StatusCode::OK);
+    let (status, _, body) = send(&app, json_post(path, &batch, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_of(&body), serde_json::json!({"saved":3,"added":2,"skipped":4}));
+
+    let rows = sqlx::query!(
+        "SELECT url,title,source,context,content,author,tags,saved_at,published_at FROM saved_items
+         WHERE user_id=$1 ORDER BY saved_at",
+        user.id
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    // An earlier save keeps its title, source, notes and text and gains the community and date.
+    assert_eq!(
+        (rows[0].title.as_str(), rows[0].source.as_str(), rows[0].context.as_str(), rows[0].content.as_str()),
+        ("Mine", "Manual", "My notes", "Page text")
+    );
+    assert_eq!((rows[0].tags.as_slice(), rows[0].author.as_str()), (&["r/birding".to_owned()][..], ""));
+    assert_eq!(rows[0].saved_at.year(), 2019);
+    assert_eq!((rows[1].url.as_str(), rows[1].source.as_str(), rows[1].author.as_str()), (post, "Reddit", "u/ferris"));
+    assert_eq!(
+        (rows[1].content.as_str(), rows[1].tags.as_slice()),
+        ("Because **safety**.", &["r/rust".to_owned()][..])
+    );
+    assert_eq!((rows[1].saved_at.year(), rows[1].published_at.unwrap().year()), (2024, 2023));
+    assert_eq!((rows[2].title.as_str(), rows[2].author.as_str()), ("Comment on: Why Rust", "u/crab-fan"));
+
+    // A repeat import follows an edit but keeps the last text of a removed post and the first date.
+    let again = serde_json::json!({"items":[
+        {"id":"t3_1abc","url":post,"title":"Why Rust (edited)","content":"","subreddit":"rust"},
+        {"id":"t1_k9xyz","url":comment,"title":"Comment on: Why Rust","content":"Good point, edited.","subreddit":"rust"}
+    ]});
+    let (_, _, body) = send(&app, json_post(path, &again, Some(&cookie))).await;
+    assert_eq!(json_of(&body), serde_json::json!({"saved":2,"added":0,"skipped":0}));
+    let rows = sqlx::query!(
+        "SELECT title,content,saved_at FROM saved_items WHERE user_id=$1 AND source='Reddit' ORDER BY url",
+        user.id
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!((rows[0].title.as_str(), rows[0].content.as_str()), ("Why Rust (edited)", "Because **safety**."));
+    assert_eq!(rows[0].saved_at.year(), 2024);
+    assert_eq!(rows[1].content, "Good point, edited.");
+    let origins =
+        sqlx::query_scalar!("SELECT count(*) FROM save_origins WHERE user_id=$1 AND source='Reddit'", user.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(origins, Some(3));
+
+    let (_, _, page) = send(&app, get("/library?source=reddit", Some(&cookie))).await;
+    assert!(page.contains(r#"href="/library?source=reddit" aria-current="page">Reddit</a>"#));
+    assert!(page.contains("Why Rust (edited)") && page.contains("Mine") && page.contains("Because safety."));
+    assert!(!send(&app, get("/library?source=reddit", Some(&other))).await.2.contains("Why Rust"));
+    let (_, _, found) = send(&app, get("/library?q=safety+r/rust+ferris", Some(&cookie))).await;
+    assert!(found.contains("Why Rust (edited)") && !found.contains("Comment on"));
+    let id = sqlx::query_scalar!("SELECT bookmark_id FROM saved_items WHERE user_id=$1 AND url=$2", user.id, post)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (_, _, reader) = send(&app, get(&format!("/library/items/{id}"), Some(&cookie))).await;
+    assert!(reader.contains("<strong>safety</strong>") && reader.contains("By u/ferris") && reader.contains("#r/rust"));
+    let (_, _, page) = send(&app, get("/integrations", Some(&cookie))).await;
+    assert!(page.contains("3 posts and comments imported"));
+    let (_, _, page) = send(&app, get("/integrations", Some(&other))).await;
+    assert!(page.contains("Reddit saved") && !page.contains("posts and comments imported"));
 
     for bad in [serde_json::json!({"items":[]}), serde_json::json!({"items":vec![batch["items"][0].clone(); 51]})] {
         assert_eq!(send(&app, json_post(path, &bad, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
