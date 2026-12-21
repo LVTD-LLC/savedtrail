@@ -87,7 +87,7 @@ test('editing a note never resubmits the page text', async () => {
 });
 
 test('Chromium extracts readable Markdown from the rendered page, with no form values or hidden content', t => {
-    const browser = ['chromium','google-chrome'].find(name => spawnSync(name,['--version']).status === 0);
+    const browser = ['google-chrome','chromium'].find(name => spawnSync(name,['--version']).status === 0);
     if (!browser) return t.skip('Chromium or Chrome required for DOM test');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),'savedtrail-markdown-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -121,7 +121,10 @@ test('Chromium extracts readable Markdown from the rendered page, with no form v
         document.body.textContent = encodeURIComponent(JSON.stringify({article,fallback,feed,hidden,
             length:[...long].length, intact:long === '🌍'.repeat(10000)}));
         </script>`);
-    const run = spawnSync(browser,['--headless','--disable-background-networking','--disable-gpu',
+    // Ubuntu's hosted runners restrict unprivileged user namespaces. Only
+    // use this flag for the isolated local fixture on a disposable runner.
+    const hosted = process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.RUNNER_OS === 'Linux';
+    const run = spawnSync(browser,[...(hosted ? ['--no-sandbox'] : []),'--headless','--disable-background-networking','--disable-gpu',
         '--no-first-run','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],
         {encoding:'utf8',timeout:15000,env:{...process.env,XDG_CONFIG_HOME:dir}});
     assert.equal(run.status,0,run.stderr);
