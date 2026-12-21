@@ -2,6 +2,7 @@ const {readFileSync} = require('node:fs');
 const {setTimeout: wait} = require('node:timers/promises');
 const {version} = require('../extension/manifest.json');
 
+const {refresh} = require('./chrome-oauth.cjs');
 const store = 'https://chromewebstore.googleapis.com';
 const extension = 'gnijbfgbelkppajeeemjecmpcjmknoid';
 
@@ -11,10 +12,10 @@ function comparable(value) {
   return value.split('.').map(part => part.padStart(5, '0')).join('').padEnd(20, '0');
 }
 
-async function submit(publisher, token, zip, request = fetch, sleep = wait) {
+function storeClient(publisher, token, request = fetch) {
   if (!publisher || !token) throw Error('Missing Chrome Web Store credentials');
   const item = '/v2/publishers/' + encodeURIComponent(publisher) + '/items/' + extension;
-  async function call(action, body) {
+  return async function call(action, body) {
     const headers = {Authorization: 'Bearer ' + token};
     if (body) headers['Content-Type'] = action === 'upload' ? 'application/zip' : 'application/json';
     const url = store + (action === 'upload' ? '/upload' : '') + item + ':' + action;
@@ -22,9 +23,12 @@ async function submit(publisher, token, zip, request = fetch, sleep = wait) {
       method: body ? 'POST' : 'GET', headers, body, redirect: 'error', signal: AbortSignal.timeout(30000),
     });
     if (!response.ok) throw Error('Chrome Web Store ' + action + ' failed (HTTP ' + response.status + ')');
-    return response.json();
-  }
+    return response.json().catch(() => { throw Error('Invalid Chrome Web Store response'); });
+  };
+}
 
+async function submit(publisher, token, zip, request = fetch, sleep = wait) {
+  const call = storeClient(publisher, token, request);
   const status = await call('fetchStatus');
   const live = status.publishedItemRevisionStatus;
   const submitted = status.submittedItemRevisionStatus;
@@ -58,9 +62,11 @@ async function submit(publisher, token, zip, request = fetch, sleep = wait) {
 }
 
 module.exports = submit;
+module.exports.storeClient = storeClient;
 if (require.main === module) {
   const zip = readFileSync('savedtrail-' + version + '.zip');
-  submit(process.env.CWS_PUBLISHER_ID, process.env.CWS_TOKEN, zip)
+  refresh(process.env)
+    .then(token => submit(process.env.CWS_PUBLISHER_ID, token, zip))
     .then(status => console.log('Chrome', version, status))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

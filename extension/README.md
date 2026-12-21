@@ -70,26 +70,32 @@ To package, zip the manifest, HTML, JavaScript and icons at the ZIP root.
 
 ## Chrome releases
 
-Bump `version` in `manifest.json` for each store update. After a successful
-production deployment, the CI workflow attaches a ready-to-upload ZIP to
-the Actions run. Pull requests never submit an extension. With all three
-repository variables configured, a new version goes to Google for normal
-review and publishes upon approval. Already published or pending versions
-are skipped. Resolve conflicting reviews in the dashboard first. Avoid
-editing the store draft while CI is submitting an update.
+Increase `version` in `manifest.json` for each release. After a successful
+production deployment, CI attaches the ZIP to the Actions run. A version
+change on `main` submits the update for normal review. Google publishes it
+after approval. Pull requests cannot submit it. To retry, run CI manually
+on `main`. This also runs checks and deploys the server. An existing review
+of another version can block submission. Resolve it in the store dashboard.
 
-One-time setup for the existing SavedTrail listing
+### Set up or renew publishing access
 
-1. Enable the [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api/)
-   in a Google Cloud project. Create a dedicated service account and
-   [link its email in the publisher dashboard](https://developer.chrome.com/docs/webstore/service-accounts).
-2. Configure [Workload Identity Federation for GitHub Actions](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines).
-   Restrict the provider to the repository owner and repository IDs,
-   `refs/heads/main`, and the CI workflow on main. Grant only that principal
-   `roles/iam.workloadIdentityUser` on the service account. No JSON key is needed.
-3. In GitHub Settings → Secrets and variables → Actions → Variables, set
-   `CWS_PUBLISHER_ID` (publisher ID from the store dashboard),
-   `CWS_WORKLOAD_IDENTITY_PROVIDER` (full provider resource name using the
-   project number) and `CWS_SERVICE_ACCOUNT` (account email).
-4. The next production deploy submits the update. To retry, run CI manually
-   on main. This also runs checks and redeploys the server.
+1. In GitHub, create the `chrome-web-store` environment. Allow deployments
+   only from the `main` branch. Set the environment variable
+   `CWS_PUBLISHER_ID` to the ID from **Publisher → Settings**.
+2. Enable the [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api/)
+   in the Google Cloud project for publishing. Use an OAuth audience that
+   permits long-term access. Google expires Chrome refresh tokens after
+   seven days for [external projects in Testing](https://support.google.com/cloud/answer/15549945).
+3. In Google Auth Platform, open **Clients → Create client**. Select
+   **Desktop app**. Download the JSON file to a location outside this repo.
+4. On Linux or macOS with Node.js 24+ and the GitHub CLI signed in, run
+   `node scripts/setup-chrome.cjs /path/to/client.json`. Use a Google account
+   with permission to publish SavedTrail. Check that the consent screen
+   requests access only to the Chrome Web Store. The grant can cover other
+   extensions managed by the same account.
+5. The tool gets a refresh token through a temporary local callback. It
+   checks the token against the SavedTrail listing without submitting a
+   release. It then saves `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` and
+   `CWS_REFRESH_TOKEN` as environment secrets through the GitHub CLI.
+   Keep the JSON file private. The linked publisher service account is
+   independent of this setup.
