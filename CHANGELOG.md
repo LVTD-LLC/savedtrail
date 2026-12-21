@@ -1,5 +1,7 @@
 # Changelog
 
+- Sync Chrome bookmarks from the extension: turn it on in the popup to import existing bookmarks with folders as tags and original save dates, then keep new, renamed and moved bookmarks up to date. Filter with `source=chrome` in Library, REST and MCP.
+
 - Show X imports only after parsing, mark X connected on first success, show inline photos, and index native X articles with a fetch option for older posts.
 
 - Show repository descriptions or clean README excerpts in the library and render sanitized GitHub READMEs without remote images on bookmark pages.

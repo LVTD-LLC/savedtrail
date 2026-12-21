@@ -36,6 +36,8 @@ pub mod avatars;
 pub mod billing;
 #[cfg(feature = "blog")]
 pub mod blog;
+#[cfg(feature = "auth")]
+pub mod browser_bookmarks;
 #[cfg(feature = "docs")]
 pub mod docs;
 mod errors;

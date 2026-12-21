@@ -17,6 +17,17 @@ developer account, API key or X password required.
   access tokens. It cannot detect every secret.
   **Private pages can include sensitive text and links.** Save only pages
   you want searchable by your connected agents.
+- To sync Chrome's own bookmarks, click SavedTrail and choose **Turn on
+  bookmark sync**. Chrome asks for access to bookmarks. Existing bookmarks
+  import in the background in batches of 50, then new, renamed and moved
+  bookmarks follow within a few seconds while Chrome is open. Folder names
+  become tags, except Chrome's top-level folders such as Bookmarks bar. The
+  bookmark's creation date becomes its save date. Only the address, title,
+  folder names and date are sent, never page text. Bookmarklets, browser
+  pages and addresses that look private are skipped and counted. Deleting a
+  bookmark in Chrome keeps it in Library. A failed sync retries every 30
+  minutes and on the next change. **Turn off** stops syncing, gives the
+  permission back and keeps imported links.
 - On an X post the extension saves its permalink and ID, even when the text is collapsed.
 - To backfill all bookmarks, sign in to X, open
   [History → Bookmarks](https://x.com/i/history) and clear any text selection.
@@ -70,8 +81,13 @@ permissions locally so it can relinquish them on pause, failure, completion,
 cancellation or the next browser startup. Previously granted permissions
 are left alone.
 
+Bookmark sync requests the optional `bookmarks` permission only when you
+turn it on. The extension stores a checksum per bookmark ID locally to send
+only what changed. The X import neither requests nor releases this permission.
+
 The extension uses ongoing permission on savedtrail.com to submit to
-`/library/capture`, `/library/capture/content` or `/library/capture/x`. The
+`/library/capture`, `/library/capture/content`, `/library/capture/x` or
+`/library/capture/bookmarks`. The
 converter runs only when saving a page, skips X and Twitter, and sends
 no raw HTML. It treats layout tables as ordinary text and preserves data tables
 with header rows. Wikipedia articles, arXiv abstracts and Hacker News threads

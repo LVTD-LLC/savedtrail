@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO save_origins(user_id,url,source,external_id,saved_at)\n        SELECT $1,url,'Chrome',external_id,saved_at\n        FROM UNNEST($2::text[],$3::text[],$4::timestamptz[]) AS t(url,external_id,saved_at)\n        ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET\n            saved_at=LEAST(save_origins.saved_at,excluded.saved_at),refreshed_at=now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bcf66da6df672a63a6903c99b1cfae2817c0d90433fc1c2d3d1258599b30bafe"
+}

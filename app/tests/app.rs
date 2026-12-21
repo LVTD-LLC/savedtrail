@@ -2980,7 +2980,8 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     );
     assert!(integrations.contains(r#"href="https://x.com/i/history""#));
     let sources = integrations.split_once(r#"<div class="sources">"#).unwrap().1;
-    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 5);
+    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 6);
+    assert!(sources.contains("Chrome bookmarks") && sources.contains("Turn on bookmark sync"));
     assert!(!sources.contains("Automatic imports") && !sources.contains("Save from Chrome"));
     assert!(sources.contains("Start background import") && sources.contains("Run it again for new bookmarks"));
     assert!(sources.contains("FxTwitter"));
@@ -3285,5 +3286,78 @@ async fn bookmark_content_default_is_per_account_and_images_are_inline(pool: PgP
         assert!(detail.split_once("</details>").unwrap().1.contains("Personal</textarea>"));
         let other_list = send(&app, get("/library", Some(&other))).await.2;
         assert!(send(&app, get(bookmark_path(&other_list), Some(&other))).await.2.contains(expanded));
+    }
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn chrome_bookmark_batches_merge_folders_dates_and_existing_notes(pool: PgPool) {
+    let (user, cookie) = settings_user(&pool, "first@example.com").await;
+    let (_, other) = settings_user(&pool, "second@example.com").await;
+    let app = app(pool.clone());
+    let path = "/library/capture/bookmarks";
+    let note = "title=Mine&url=https://example.com/kept&context=My+notes";
+    assert_eq!(send(&app, form("/library/capture", note, Some(&cookie))).await.0, StatusCode::OK);
+    let batch = serde_json::json!({"items":[
+        {"id":"7","url":"https://example.com/rust","title":"Rust book","folders":["Reading","Rust"],"saved_at":"2020-01-02T03:04:05Z"},
+        {"id":"8","url":"https://example.com/rust","title":"Duplicate","folders":["Later"]},
+        {"id":"9","url":"https://example.com/kept","title":"From Chrome","folders":["Reading"],"saved_at":"2019-05-06T07:08:09Z"},
+        {"id":"10","url":"javascript:alert(1)","title":"Bookmarklet"},
+        {"id":"not an id","url":"https://example.com/bad","title":"Bad"}
+    ]});
+    assert_ne!(send(&app, json_post(path, &batch, None)).await.0, StatusCode::OK);
+    let (status, _, body) = send(&app, json_post(path, &batch, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_of(&body), serde_json::json!({"saved":3,"added":1,"skipped":2}));
+
+    let rows = sqlx::query!(
+        "SELECT url,title,source,context,tags,saved_at FROM saved_items WHERE user_id=$1 ORDER BY url",
+        user.id
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    // An earlier save keeps its title, source and notes and gains the folder and date.
+    assert_eq!(
+        (rows[0].title.as_str(), rows[0].source.as_str(), rows[0].context.as_str()),
+        ("Mine", "Manual", "My notes")
+    );
+    assert_eq!(rows[0].tags, ["Reading"]);
+    assert_eq!(rows[0].saved_at.year(), 2019);
+    assert_eq!((rows[1].title.as_str(), rows[1].source.as_str()), ("Rust book", "Chrome"));
+    assert_eq!(rows[1].tags, ["Reading", "Rust", "Later"]);
+    assert_eq!(rows[1].saved_at.year(), 2020);
+
+    // A rename and a move arrive as the same bookmark ID.
+    let renamed = serde_json::json!({"items":[
+        {"id":"7","url":"https://example.com/rust","title":"The Rust book","folders":["Languages"]},
+        {"id":"9","url":"https://example.com/kept","title":"Renamed in Chrome","folders":["Reading"]}
+    ]});
+    let (_, _, body) = send(&app, json_post(path, &renamed, Some(&cookie))).await;
+    assert_eq!(json_of(&body), serde_json::json!({"saved":2,"added":0,"skipped":0}));
+    let titles = sqlx::query_scalar!("SELECT title FROM saved_items WHERE user_id=$1 ORDER BY url", user.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(titles, ["Mine", "The Rust book"]);
+    let origins =
+        sqlx::query_scalar!("SELECT count(*) FROM save_origins WHERE user_id=$1 AND source='Chrome'", user.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(origins, Some(3));
+
+    let (_, _, page) = send(&app, get("/library?source=chrome", Some(&cookie))).await;
+    assert!(page.contains("The Rust book") && page.contains("Mine"));
+    let (_, _, page) = send(&app, get("/library?source=chrome", Some(&other))).await;
+    assert!(!page.contains("The Rust book"));
+    let (_, _, page) = send(&app, get("/integrations", Some(&cookie))).await;
+    assert!(page.contains("2 links synced"));
+    let (_, _, page) = send(&app, get("/integrations", Some(&other))).await;
+    assert!(page.contains("Turn on bookmark sync") && !page.contains("links synced"));
+
+    for bad in [serde_json::json!({"items":[]}), serde_json::json!({"items":vec![batch["items"][0].clone(); 51]})] {
+        assert_eq!(send(&app, json_post(path, &bad, Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
     }
 }

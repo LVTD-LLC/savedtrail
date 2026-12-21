@@ -20,7 +20,7 @@ test('capture validates URLs and respects SavedTrail byte and character limits',
 test('X import access is optional and no browsing history or webRequest permissions are required', () => {
     const m = require('../../extension/manifest.json');
     assert.deepEqual(m.permissions, ['activeTab','scripting','storage','alarms']);
-    assert.deepEqual(m.optional_permissions, ['cookies']);
+    assert.deepEqual(m.optional_permissions, ['cookies','bookmarks']);
     assert.deepEqual(m.optional_host_permissions, ['https://x.com/*','https://api.x.com/*','https://abs.twimg.com/*']);
     assert.deepEqual(m.host_permissions, ['https://savedtrail.com/*']);
 });
@@ -432,4 +432,152 @@ test('bulk import keeps a bare ID without an author and skips malformed IDs',asy
     await w.command(startRun);
     await w.done();
     assert.deepEqual(w.saved,[{post_id:'1851627802027758005',url:'https://x.com/i/web/status/1851627802027758005'}]);
+});
+
+// Values created inside the vm context have another realm's prototypes.
+const plain = value => JSON.parse(JSON.stringify(value));
+function bookmarkScope(chrome, extra = {}) {
+    const scope = vm.createContext({chrome, prepare, URL, TextEncoder, AbortSignal, Date, setTimeout, clearTimeout, ...extra});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/browser-bookmarks.js'), 'utf8'), scope);
+    return scope;
+}
+const bookmarkTree = [{id:'0', title:'', children:[
+    {id:'1', title:'Bookmarks bar', children:[
+        {id:'5', title:'Example', url:'https://example.org/', dateAdded:Date.UTC(2020,0,2)},
+        {id:'6', title:'Reading', children:[
+            {id:'7', title:' Rust\n book ', children:[{id:'8', title:'', url:'https://doc.rust-lang.org/book/', dateAdded:1e15}]},
+            {id:'9', title:'Bookmarklet', url:'javascript:alert(1)'},
+            {id:'10', title:'Reset', url:'https://example.org/reset?token=abc'},
+            {id:'11', title:'Settings', url:'chrome://settings/'}
+        ]}
+    ]},
+    {id:'2', title:'Other bookmarks', children:[]}
+]}];
+
+test('Chrome bookmarks keep folder paths and dates and skip private or non-web links', () => {
+    const {flattenBookmarks, pendingBookmarks, bookmarkFingerprint} = bookmarkScope(undefined);
+    const {items, skipped} = flattenBookmarks(bookmarkTree, Date.UTC(2024,0,1));
+    assert.equal(skipped, 3);
+    assert.deepEqual(plain(items), [
+        {id:'5', url:'https://example.org/', title:'Example', folders:[], saved_at:'2020-01-02T00:00:00.000Z'},
+        {id:'8', url:'https://doc.rust-lang.org/book/', title:'doc.rust-lang.org', folders:['Reading','Rust book']}
+    ]);
+    const sent = {5:bookmarkFingerprint(items[0])};
+    assert.deepEqual(plain(pendingBookmarks(items, sent).map(item => item.id)), ['8']);
+    // A rename or a move changes the checksum, so the bookmark is sent again.
+    assert.notEqual(bookmarkFingerprint({...items[0], title:'Renamed'}), sent[5]);
+    assert.notEqual(bookmarkFingerprint({...items[0], folders:['Later']}), sent[5]);
+});
+
+function bookmarkChrome(tree, granted = true) {
+    const local = {}, listeners = {}, removed = [];
+    const event = name => ({addListener:fn => { listeners[name] = fn; }});
+    const chrome = {
+        runtime:{onMessage:event('message'), getURL:path => 'chrome-extension://id/' + path, onStartup:event('startup'), onInstalled:event('installed')},
+        alarms:{onAlarm:event('alarm'), create:async name => { local.alarm = name; }, clear:async () => { delete local.alarm; }},
+        permissions:{onAdded:event('added'), contains:async () => granted, remove:async value => { removed.push(value); }},
+        storage:{local:{
+            get:async keys => Object.fromEntries([].concat(keys).filter(key => key in local).map(key => [key, structuredClone(local[key])])),
+            set:async values => { Object.assign(local, structuredClone(values)); },
+            remove:async keys => { for (const key of [].concat(keys)) delete local[key]; }
+        }},
+        bookmarks:{getTree:async () => tree, onCreated:event('created'), onChanged:event('changed'), onMoved:event('moved'),
+            onRemoved:event('removed'), onImportEnded:event('imported')}
+    };
+    const command = action => new Promise(resolve =>
+        listeners.message({browserBookmarks:{action}}, {url:chrome.runtime.getURL('review.html')}, resolve));
+    return {chrome, local, listeners, removed, command};
+}
+
+test('bookmark sync sends each bookmark once, resends changes and stops when turned off', async () => {
+    const tree = structuredClone(bookmarkTree);
+    const {chrome, local, listeners, removed, command} = bookmarkChrome(tree);
+    const requests = [];
+    let status = 200;
+    const scope = bookmarkScope(chrome, {
+        setTimeout:fn => setImmediate(fn), clearTimeout(){},
+        fetch:async (url, options) => {
+            requests.push({url, credentials:options.credentials, redirect:options.redirect, items:JSON.parse(options.body).items});
+            return new Response('{}', {status});
+        }});
+    // Foreign pages cannot drive the sync.
+    assert.equal(listeners.message({browserBookmarks:{action:'enable'}}, {url:'https://evil.example/'}, () => {}), undefined);
+    assert.deepEqual(plain(await command('enable')), {ok:true});
+    await scope.syncBookmarks();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, 'https://savedtrail.com/library/capture/bookmarks');
+    assert.equal(requests[0].credentials, 'include');
+    assert.equal(requests[0].redirect, 'manual');
+    assert.deepEqual(requests[0].items.map(item => item.id), ['5','8']);
+    assert.equal(local.bookmarkSync.phase, 'idle');
+    assert.equal(local.bookmarkSync.total, 2);
+    assert.equal(local.bookmarkSync.skipped, 3);
+    assert.equal(local.alarm, 'savedtrail-browser-bookmarks');
+
+    // Nothing changed: the periodic run sends nothing.
+    listeners.alarm({name:'savedtrail-browser-bookmarks'});
+    await scope.syncBookmarks();
+    assert.equal(requests.length, 1);
+
+    // Renaming a folder resends only the bookmarks beneath it.
+    tree[0].children[0].children[1].title = 'Read later';
+    listeners.changed();
+    await new Promise(resolve => setImmediate(resolve));
+    await scope.syncBookmarks();
+    assert.deepEqual(requests[1].items.map(item => [item.id, item.folders]), [['8',['Read later','Rust book']]]);
+
+    // A failure keeps the confirmed checksums and reports why.
+    status = 401;
+    tree[0].children[0].children[0].title = 'Renamed';
+    await scope.syncBookmarks();
+    assert.equal(local.bookmarkSync.phase, 'failed');
+    assert.match(local.bookmarkSync.message, /Sign in/);
+    status = 200;
+    assert.deepEqual(plain(await command('sync')), {ok:true});
+    await scope.syncBookmarks();
+    assert.deepEqual(requests.at(-1).items.map(item => item.title), ['Renamed']);
+    assert.equal(local.bookmarkSync.phase, 'idle');
+
+    assert.deepEqual(plain(await command('disable')), {ok:true});
+    assert.deepEqual(plain(removed), [{permissions:['bookmarks']}]);
+    assert.equal(local.bookmarkSync, undefined);
+    assert.equal(local.bookmarkSent, undefined);
+    const before = requests.length;
+    await scope.syncBookmarks();
+    assert.equal(requests.length, before);
+});
+
+test('bookmark sync needs the permission and splits a large tree into batches', async () => {
+    const denied = bookmarkChrome([], false);
+    bookmarkScope(denied.chrome, {fetch:async () => assert.fail('no request without permission')});
+    assert.match((await denied.command('enable')).error, /Allow access/);
+    assert.equal(denied.local.bookmarkSync, undefined);
+
+    const many = [{id:'0', children:[{id:'1', title:'Bookmarks bar', children:Array.from({length:120}, (_, i) =>
+        ({id:String(i + 10), title:'Page ' + i, url:'https://example.org/' + i}))}]}];
+    const {chrome, command, local} = bookmarkChrome(many);
+    const sizes = [];
+    const scope = bookmarkScope(chrome, {fetch:async (url, options) => {
+        sizes.push(JSON.parse(options.body).items.length);
+        return new Response('{}');
+    }});
+    await command('enable');
+    await scope.syncBookmarks();
+    assert.deepEqual(sizes, [50,50,20]);
+    assert.equal(Object.keys(local.bookmarkSent).length, 120);
+});
+
+test('the X import asks only for cookies and the popup explains bookmark sync status', () => {
+    const review = fs.readFileSync(require.resolve('../../extension/review.js'), 'utf8');
+    assert.match(review, /permissions:\['cookies'\]/);
+    assert.doesNotMatch(review, /manifest\.optional_permissions/);
+    const chrome = {storage:{onChanged:{addListener(){}}, local:{get:async () => ({})}}};
+    const node = () => ({setAttribute(){}, replaceChildren(){}});
+    const scope = vm.createContext({chrome, document:{querySelector:node, createElement:node}});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/sync.js'), 'utf8'), scope);
+    assert.match(scope.syncSummary(undefined), /Folders become tags/);
+    assert.equal(scope.syncSummary({enabled:true, phase:'running', synced:50, total:120}), 'Syncing Chrome bookmarks · 50 of 120');
+    assert.equal(scope.syncSummary({enabled:true, phase:'idle', total:120, skipped:2}),
+        'Chrome bookmarks synced · 120 links · 2 private or unsupported skipped');
+    assert.match(scope.syncSummary({enabled:true, phase:'failed', message:'Sign in.'}), /paused\. Sign in\./);
 });

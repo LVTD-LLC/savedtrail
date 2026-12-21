@@ -73,7 +73,7 @@ function editor({content, ...item}, saved) {
 
 async function importPanel(tab, initial) {
     const manifest = chrome.runtime.getManifest();
-    const access = {permissions:manifest.optional_permissions,origins:manifest.optional_host_permissions};
+    const access = {permissions:['cookies'],origins:manifest.optional_host_permissions};
     const panel = document.createElement('section');
     const history = /^https:\/\/x\.com\/i\/(history|bookmarks)\/?([?#]|$)/.test(tab.url || '');
     const info = document.createElement('p');

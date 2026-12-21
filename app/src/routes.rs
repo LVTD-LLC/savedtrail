@@ -161,6 +161,7 @@ pub fn router(state: SharedState) -> Router {
     let router = router.merge(
         Router::new()
             .route("/library/capture/content", post(crate::library::capture))
+            .route("/library/capture/bookmarks", post(crate::browser_bookmarks::capture))
             .layer(RequestBodyLimitLayer::new(192 * 1024))
             .layer(middleware::from_fn(same_origin_guard(state.cfg.site_url.clone()))),
     );
