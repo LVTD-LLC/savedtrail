@@ -117,11 +117,11 @@ async fn lookup(
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
-        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x")
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x" | "chrome")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
-            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x or manual, limit 1–100 and page starting at 1."
+            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x, chrome or manual, limit 1–100 and page starting at 1."
                 .into(),
         ));
     }
@@ -409,6 +409,14 @@ pub(crate) fn symbol(source: &str) -> maud::Markup {
         "Raindrop" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {} }}
         }
+        "Chrome" => html! {
+            svg viewBox="0 0 24 24" aria-hidden="true" {
+                path fill="#ea4335" d="M2.47 6.5A11 11 0 0 1 22 7.42H12L7.8 15.7Z" {}
+                path fill="#34a853" d="M2.47 6.5 8 16h7l-4 6.95A11 11 0 0 1 2.47 6.5" {}
+                path fill="#fbbc04" d="M22 7.42A11 11 0 0 1 11 22.95l6-10.4-5-5.13Z" {}
+                circle cx="12" cy="12" r="4.6" fill="#4285f4" stroke="white" {}
+            }
+        },
         _ => {
             html! {svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" {path d="M5 3h14v18l-7-5-7 5z" {}}}
         }
@@ -557,7 +565,7 @@ pub async fn page(
             }
             div class="tools-row" {
                 nav aria-label="Filter by source" {
-                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("manual","Manual")] {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("chrome","Chrome"),("manual","Manual")] {
                         a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
                     }
                 }
@@ -653,6 +661,7 @@ pub async fn integrations(
     .fetch_one(&state.pool)
     .await?;
     let sources = crate::sync::statuses(&state, user.id).await?;
+    let chrome = crate::browser_bookmarks::summary(&state, user.id).await?;
     let youtube = crate::youtube::panel(
         &state,
         user.id,
@@ -715,14 +724,7 @@ pub async fn integrations(
                     }
                 }
                 section class="source" {
-                    span class="source-icon" {
-                        svg viewBox="0 0 24 24" aria-hidden="true" {
-                            path fill="#ea4335" d="M2.47 6.5A11 11 0 0 1 22 7.42H12L7.8 15.7Z" {}
-                            path fill="#34a853" d="M2.47 6.5 8 16h7l-4 6.95A11 11 0 0 1 2.47 6.5" {}
-                            path fill="#fbbc04" d="M22 7.42A11 11 0 0 1 11 22.95l6-10.4-5-5.13Z" {}
-                            circle cx="12" cy="12" r="4.6" fill="#4285f4" stroke="white" {}
-                        }
-                    }
+                    span class="source-icon" { (symbol("Chrome")) }
                     div {
                         h2 { "Chrome extension" }
                         p { "Save pages and highlighted text from your toolbar. Use the Chrome profile where you’re signed in to " (views::SITE_NAME) "." }
@@ -730,6 +732,27 @@ pub async fn integrations(
                     div class="source-actions" {
                         a class="btn btn-primary" target="_blank" rel="noopener noreferrer"
                             href="https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid" { "Add to Chrome" }
+                    }
+                }
+                section class="source" {
+                    span class="source-icon" { (symbol("Chrome")) }
+                    div {
+                        h2 { "Chrome bookmarks" }
+                        p { @if chrome.links > 0 {
+                                (chrome.links) " links synced"
+                                @if let Some(at)=chrome.last_sync { " · last update " (views::short_date(at)) }
+                                ". Turn sync off from the extension."
+                            } @else { "Sync your browser bookmarks with the Chrome extension. Folders become tags." } }
+                    }
+                    details {
+                        summary { "How to sync bookmarks" }
+                        ol class="import-steps" {
+                            li { "Add the Chrome extension and sign in to " (views::SITE_NAME) " in the same Chrome profile." }
+                            li { "Click " (views::SITE_NAME) " in the toolbar, choose " strong { "Turn on bookmark sync" }
+                                " and allow access to bookmarks when Chrome asks." }
+                            li { "Existing bookmarks import in the background. New, renamed and moved bookmarks follow while Chrome is open." }
+                        }
+                        p { "Only the address, title, folder names and date of each bookmark leave Chrome. Links that look private are skipped. Deleting a bookmark in Chrome keeps it in Library." }
                     }
                 }
                 section class="source" {

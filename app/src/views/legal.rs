@@ -133,7 +133,7 @@ pub fn privacy() -> Markup {
                     }
                     li {
                         strong { "Browser bookmarks. " }
-                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You and the apps you authorize can search this content. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer."
+                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You and the apps you authorize can search this content. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer. If you turn on bookmark sync in the extension, it sends the address, title, folder names and creation date of each Chrome bookmark and keeps them up to date until you turn sync off. Imported links stay in your library."
                     }
                 }
                 @if cfg!(feature = "api") {

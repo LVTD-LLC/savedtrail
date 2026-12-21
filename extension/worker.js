@@ -1,4 +1,4 @@
-importScripts('model.js','x-bookmarks.js','background.js');
+importScripts('model.js','x-bookmarks.js','background.js','browser-bookmarks.js');
 
 // Chrome attaches the signed-in session for this permitted host. Never read
 // cookies or forward the bookmark to a sign-in or other redirect target.

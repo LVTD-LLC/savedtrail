@@ -22,7 +22,7 @@ Extension X imports only appear once `x_status` is `ready`. For other links it i
 Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
 
 - **q** — All words must match across bookmark fields, save and publication dates, GitHub metadata or transcripts, ignoring case. Omit for recent links.
-- **source** — `github`, `raindrop`, `youtube`, `x` or `manual`. Omit for all sources.
+- **source** — `github`, `raindrop`, `youtube`, `x`, `chrome` or `manual`. Omit for all sources.
 - **limit** — 1 to 100. Defaults to 100.
 - **page** — Starts at 1. If the response includes `X-Next-Page`, use that number with the same filters and limit.
 
