@@ -34,6 +34,9 @@ pub struct Item {
     #[serde(skip)]
     #[cfg_attr(feature = "api", schema(ignore))]
     pub bookmark_id: Uuid,
+    #[serde(skip)]
+    #[cfg_attr(feature = "api", schema(ignore))]
+    show_content: bool,
     /// Bounded excerpt, never the entire long transcript in a result list.
     pub transcript_excerpt: Option<String>,
     pub transcript_manual: Option<bool>,
@@ -127,6 +130,8 @@ async fn lookup(
         Item,
         r#"
         SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,
+          CASE WHEN $6::uuid IS NULL THEN true ELSE
+              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS "show_content!",
           x.status AS "x_status?", COALESCE(x.media,'{}') AS "x_media!",
           concat_ws(E'\n\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),
               (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
@@ -437,9 +442,6 @@ pub async fn detail(
                     @if host != item.source { " · " (host) }
                 }
                 h1 { (post_author.unwrap_or(&item.title)) }
-                @if post_author.is_some() {
-                    p class="reader-post origin-note" {(item.content)}
-                }
                 @if post_author.is_none() && !item.author.is_empty() { p { "By " (item.author) } }
                 @if let Some(date) = item.published_at { p { "Published " time datetime=(date.date()) { (views::short_date(date)) } } }
                 @if !item.description.is_empty() { p class="origin-note" { (item.description) } }
@@ -453,27 +455,37 @@ pub async fn detail(
                     }
                 }
             }
-            @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
-                h2 { @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"} } @else {"Content"} }
-                @if item.source == "GitHub" || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
-                    @let repo = (item.source == "GitHub").then_some(item.url.as_str());
-                    div class="prose readme" { (markdown_view::render(&item.content, repo)) }
-                } @else {
-                    div class="origin-note" { (item.content) }
-                }
-            }
-            @if item.x_status.as_deref()==Some("ready") && crate::x_posts::missing_article(&item.content) {
-                form method="post" action={"/library/items/" (id) "/article"} {
-                    button class="btn" {"Fetch X article"}
-                    p {"Refresh in a moment. Only public articles returned by FxTwitter can be added."}
-                }
-            }
-            @for (index, link) in item.x_media.iter().enumerate() {
-                @if crate::x_posts::photo_url(link).is_some() {
-                    img class="post-photo" loading="lazy" decoding="async" alt={"X photo " (index+1)}
-                        src={"/library/items/" (id) "/photos/" (index)} ;
-                } @else {
-                    p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
+            @let has_text = !item.content.is_empty() && item.content!=item.title;
+            @if has_text || !item.x_media.is_empty() {
+                details class="reader-content" open[item.show_content] {
+                    summary {
+                        @if item.transcript_excerpt.is_some() {
+                            @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"}
+                        } @else if item.source=="GitHub" { "README" } @else { "Content" }
+                        span class="reader-show" { "Show" }
+                        span class="reader-hide" { "Hide" }
+                    }
+                    @if has_text {
+                        @if item.source == "GitHub" || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
+                            div class="prose readme" { (markdown_view::render(&item.content, url.as_ref(), item.source == "GitHub")) }
+                        } @else {
+                            div class="origin-note" .reader-post[post_author.is_some()] { (item.content) }
+                        }
+                    }
+                    @if item.x_status.as_deref()==Some("ready") && crate::x_posts::missing_article(&item.content) {
+                        form method="post" action={"/library/items/" (id) "/article"} {
+                            button class="btn" {"Fetch X article"}
+                            p {"Refresh in a moment. Only public articles returned by FxTwitter can be added."}
+                        }
+                    }
+                    @for (index, link) in item.x_media.iter().enumerate() {
+                        @if crate::x_posts::photo_url(link).is_some() {
+                            img class="post-photo" loading="lazy" decoding="async" alt={"X photo " (index+1)}
+                                src={"/library/items/" (id) "/photos/" (index)} ;
+                        } @else {
+                            p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
+                        }
+                    }
                 }
             }
             @if item.transcript_manual.is_some(){

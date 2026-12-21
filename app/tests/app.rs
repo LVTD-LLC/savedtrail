@@ -403,7 +403,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(29), "expected migrations 0001..0029");
+    assert_eq!(latest, Some(31), "expected migrations 0001..0031");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -3246,5 +3246,44 @@ async fn library_reader_and_integration_controls(pool: PgPool) {
     assert!(page.contains(r#"value="LL" checked"#));
     if cfg!(feature = "mcp") {
         assert!(page.contains("Copy prompt") && page.contains("/mcp") && page.contains("search_saved_items"));
+    }
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn bookmark_content_default_is_per_account_and_images_are_inline(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "first@example.com").await;
+    let (_, other) = settings_user(&pool, "second@example.com").await;
+    let app = app(pool);
+    let data = "url=https://example.com/post&title=Notes&context=Personal&content=Intro%0A%0A%21%5BDiagram%5D(https://example.com/figure.webp)%0A%0AFigure+1&page_markdown=true";
+    for owner in [&cookie, &other] {
+        assert_eq!(send(&app, form("/library/capture/content", data, Some(owner))).await.0, StatusCode::OK);
+    }
+    let expanded = r#"<details class="reader-content" open>"#;
+    let list = send(&app, get("/library", Some(&cookie))).await.2;
+    assert!(!list.contains("figure.webp"));
+    let path = bookmark_path(&list);
+    let page = send(&app, get(path, Some(&cookie))).await.2;
+    assert!(page.contains(expanded) && page.contains("<summary>Content"));
+    assert!(page.contains(r#"src="https://example.com/figure.webp" alt="Diagram""#));
+    assert!(page.find("Intro").unwrap() < page.find("figure.webp").unwrap());
+    assert!(page.find("figure.webp").unwrap() < page.find("Figure 1").unwrap());
+
+    let setting = "action=bookmark_content&visibility=";
+    assert_eq!(
+        send(&app, form("/settings", &format!("{setting}invalid"), Some(&cookie))).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    for value in ["hide", "show"] {
+        let response = send(&app, form("/settings", &format!("{setting}{value}"), Some(&cookie))).await;
+        assert_eq!(response.0, StatusCode::SEE_OTHER);
+        let settings = send(&app, get("/settings", Some(&cookie))).await.2;
+        assert!(settings.contains(&format!(r#"value="{value}" aria-pressed="true""#)));
+        let detail = send(&app, get(path, Some(&cookie))).await.2;
+        assert_eq!(detail.contains(expanded), value == "show");
+        assert!(detail.contains("<summary>Content") && detail.contains("figure.webp"));
+        assert!(detail.split_once("</details>").unwrap().1.contains("Personal</textarea>"));
+        let other_list = send(&app, get("/library", Some(&other))).await.2;
+        assert!(send(&app, get(bookmark_path(&other_list), Some(&other))).await.2.contains(expanded));
     }
 }

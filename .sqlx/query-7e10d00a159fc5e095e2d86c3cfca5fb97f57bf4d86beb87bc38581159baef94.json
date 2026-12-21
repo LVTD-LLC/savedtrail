@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          concat_ws(E'\\n\\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),\n              (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))\n          ) AS \"content!\",\n          (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))\n             FROM unnest($3::text[]) word),1)-100) FOR 360)\n             FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,\n          (SELECT t.manual FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND NOT EXISTS (SELECT FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)\n               AND strpos(lower(t.body),lower(term))>0)\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
+  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          CASE WHEN $6::uuid IS NULL THEN true ELSE\n              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS \"show_content!\",\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          concat_ws(E'\\n\\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),\n              (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))\n          ) AS \"content!\",\n          (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))\n             FROM unnest($3::text[]) word),1)-100) FOR 360)\n             FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,\n          (SELECT t.manual FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND NOT EXISTS (SELECT FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)\n               AND strpos(lower(t.body),lower(term))>0)\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,12 @@
       },
       {
         "ordinal": 11,
+        "name": "show_content!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
         "name": "x_status?",
         "type_info": "Text",
         "origin": {
@@ -136,31 +142,31 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "x_media!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "content!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "transcript_excerpt",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "transcript_manual",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "origins!: _",
         "type_info": "Jsonb",
         "origin": "Expression"
@@ -188,6 +194,7 @@
       false,
       true,
       false,
+      null,
       false,
       null,
       null,
@@ -196,5 +203,5 @@
       null
     ]
   },
-  "hash": "a0f148e87f7c8cdaca233730ba31efcf5c12b2135f3b2906f943fcb025ba9ec1"
+  "hash": "7e10d00a159fc5e095e2d86c3cfca5fb97f57bf4d86beb87bc38581159baef94"
 }

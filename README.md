@@ -719,13 +719,30 @@ Migration 0028 drops the old origin tags, collections and notes and queues a
 fresh sync for connected sources. Disconnected sources must be reconnected
 to recover those details.
 
+### Reading bookmarks
+
+In Settings, **Bookmark content** controls whether each bookmark opens with
+its content expanded. The default is Show. The reader's Show / Hide control
+applies to the current view only. Search, API results and notes stay available.
+
+For connected GitHub stars the worker saves up to 256 KiB of README Markdown
+in `saved_items.content`. It checks the root `README.md` first and uses
+GitHub's repository README endpoint on a 404. It retries missing READMEs on
+existing connections after migration 0031. Successful checks refresh every
+30 days. The reader renders links, tables, code blocks and task lists.
+Raw HTML and remote README badges are suppressed.
+
 ### Chrome page capture
 
 The [Chrome extension](extension/README.md) converts the loaded page to
 Markdown in the active tab. It submits up to 10,000 characters to
 `POST /library/capture/content` as `content`, separate from the highlighted
 passage in `context`. The reader formats Markdown for manual bookmarks,
-ignores embedded HTML and remote images, and shows plain text in list previews.
+ignores embedded HTML and shows plain text in list previews. The extension saves
+same-origin HTTPS image references in Markdown. The reader loads them lazily
+from the original site without a referrer. Only PNG, JPEG, WebP, GIF and AVIF
+file URLs without query strings or fragments qualify. Older captures with
+standalone image links can display those figures without a new capture.
 A nonempty `page_markdown=true` capture refreshes the previous snapshot on a
 manual bookmark, even if the new snapshot is shorter.
 When extraction fails the extension can still save the link. Subsequent

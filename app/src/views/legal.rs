@@ -133,7 +133,7 @@ pub fn privacy() -> Markup {
                     }
                     li {
                         strong { "Browser bookmarks. " }
-                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and links from pages where you’re signed in. You and the apps you authorize can search this content."
+                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You and the apps you authorize can search this content. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer."
                     }
                 }
                 @if cfg!(feature = "api") {

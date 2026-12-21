@@ -15,6 +15,7 @@ pub fn page(profile: &Profile, view: &View<'_>, user: &User) -> Markup {
         account.push(("avatar", "Profile picture"));
     }
     account.push(("appearance", "Appearance"));
+    account.push(("bookmark-content", "Bookmark content"));
     let mut security = sign_in_toc(view);
     security.extend([("passkeys", "Passkeys".to_owned()), ("two-factor", "Two-factor".to_owned())]);
     let security: Vec<(&str, &str)> = security.iter().map(|(id, label)| (*id, label.as_str())).collect();
@@ -56,6 +57,14 @@ pub fn page(profile: &Profile, view: &View<'_>, user: &User) -> Markup {
                         section class="panel appearance-panel" id="appearance" aria-labelledby="appearance-heading" {
                             (panel_head("appearance-heading", "Appearance", "Saved in this browser. System follows your device."))
                             (super::theme_choices())
+                        }
+                        section class="panel appearance-panel" id="bookmark-content" aria-labelledby="bookmark-content-heading" {
+                            (panel_head("bookmark-content-heading", "Bookmark content", "Show or hide content when you open a bookmark. You can always expand it on the page."))
+                            form class="theme-choices" method="post" action="/settings" aria-label="Default bookmark content visibility" {
+                                input type="hidden" name="action" value="bookmark_content";
+                                button type="submit" name="visibility" value="show" aria-pressed=(profile.show_bookmark_content.to_string()) { "Show" }
+                                button type="submit" name="visibility" value="hide" aria-pressed=((!profile.show_bookmark_content).to_string()) { "Hide" }
+                            }
                         }
                     }))
                     (group("Sign-in & security", html! {

@@ -533,20 +533,36 @@ async fn step(state: &SharedState, client: &reqwest::Client, directory: &mut Dir
     Ok(true)
 }
 
-// Only GitHub repository coordinates may reach the fixed raw host. Never
-// forward OAuth credentials or follow redirects to a repository-controlled URL.
-fn readme_url(url: &str) -> Option<String> {
-    let (owner, repo) = url.strip_prefix("https://github.com/")?.trim_end_matches('/').split_once('/')?;
+// Both README endpoints use a fixed host and validated GitHub coordinates.
+// Never forward OAuth credentials or follow redirects.
+fn repository(url: &str) -> Option<&str> {
+    let path = url.strip_prefix("https://github.com/")?.trim_end_matches('/');
+    let (owner, repo) = path.split_once('/')?;
     for part in [owner, repo] {
         if matches!(part, "" | "." | "..") || !part.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
             return None;
         }
     }
-    Some(format!("https://raw.githubusercontent.com/{owner}/{repo}/HEAD/README.md"))
+    Some(path)
 }
 
-async fn readme(request: reqwest::RequestBuilder) -> Option<String> {
-    let mut response = request.timeout(Duration::from_secs(8)).send().await.ok()?;
+async fn readme(repo: &str, request: impl Fn(String) -> reqwest::RequestBuilder) -> Option<String> {
+    let timeout = Duration::from_secs(8);
+    let mut response = request(format!("https://raw.githubusercontent.com/{repo}/HEAD/README.md"))
+        .timeout(timeout)
+        .send()
+        .await
+        .ok()?;
+    // Most repositories can avoid a rate-limited API call. For other file
+    // names or locations, let GitHub select the repository's preferred README.
+    if response.status() == 404 {
+        response = request(format!("https://api.github.com/repos/{repo}/readme"))
+            .header("Accept", "application/vnd.github.raw+json")
+            .timeout(timeout)
+            .send()
+            .await
+            .ok()?;
+    }
     if response.status() == 404 {
         return Some(String::new());
     }
@@ -560,13 +576,12 @@ async fn readme(request: reqwest::RequestBuilder) -> Option<String> {
         }
         bytes.extend(chunk);
     }
-    Some(clean(std::str::from_utf8(&bytes).ok()?))
+    // Leading indentation can be significant in Markdown code blocks.
+    let text = std::str::from_utf8(&bytes).ok()?.trim_start_matches('\u{feff}');
+    Some(text.trim_end().replace('\0', ""))
 }
 
-async fn enrich(
-    pool: &sqlx::PgPool,
-    request: impl FnOnce(String) -> reqwest::RequestBuilder,
-) -> Result<bool, sqlx::Error> {
+async fn enrich(pool: &sqlx::PgPool, request: impl Fn(String) -> reqwest::RequestBuilder) -> Result<bool, sqlx::Error> {
     // Lease one origin without holding a transaction over the network.
     let Some(row) = sqlx::query!(
         "UPDATE save_origins SET readme_due=now()+interval '6 hours'
@@ -580,8 +595,8 @@ async fn enrich(
     else {
         return Ok(false);
     };
-    let Some(url) = readme_url(&row.url) else { return Ok(true) };
-    if let Some(body) = readme(request(url)).await {
+    let Some(repo) = repository(&row.url) else { return Ok(true) };
+    if let Some(body) = readme(repo, request).await {
         sqlx::query!(
             "WITH refreshed AS (
                 UPDATE save_origins SET readme_due=now()+interval '30 days'
@@ -708,19 +723,39 @@ mod tests {
         assert_eq!(result.items[0].content, "# Searchable narwhal");
     }
 
+    #[tokio::test]
+    async fn alternate_readme_uses_raw_markdown_and_preserves_indentation() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock = axum::Router::new().route(
+            "/readme",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["accept"], "application/vnd.github.raw+json");
+                "\u{feff}    example()\n\n# Setup\n"
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+        let client = reqwest::Client::new();
+        let body = readme("org/repo", |url| match url.as_str() {
+            "https://raw.githubusercontent.com/org/repo/HEAD/README.md" => client.get(format!("http://{addr}/missing")),
+            "https://api.github.com/repos/org/repo/readme" => client.get(format!("http://{addr}/readme")),
+            _ => panic!("unexpected URL {url}"),
+        })
+        .await;
+        server.abort();
+        assert_eq!(body.as_deref(), Some("    example()\n\n# Setup"));
+    }
+
     #[test]
     fn readme_coordinates_are_restricted() {
-        assert_eq!(
-            readme_url("https://github.com/org/project").unwrap(),
-            "https://raw.githubusercontent.com/org/project/HEAD/README.md"
-        );
+        assert_eq!(repository("https://github.com/org/project").unwrap(), "org/project");
         for bad in [
             "https://github.com.evil/org/project",
             "https://github.com/org/..",
             "https://github.com/org/x?url=y",
             "https://github.com/org/x/y",
         ] {
-            assert!(readme_url(bad).is_none());
+            assert!(repository(bad).is_none());
         }
     }
 

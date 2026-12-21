@@ -1,27 +1,86 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 use reqwest::Url;
 
-// Only render Markdown events, never imported HTML or remote images.
-// Drop the entire image subtree so badge alt text doesn't become prose.
-fn markdown(source: &str) -> impl Iterator<Item = Event<'_>> {
-    let mut images = 0;
-    Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH).filter(move |event| match event {
-        Event::Start(Tag::Image { .. }) => {
-            images += 1;
-            false
+// Allow only ordinary HTTPS image files from the bookmarked page's origin.
+// README badges, signed URLs and third-party tracking pixels stay out of the reader.
+fn article_image(page: &Url, dest: &str) -> Option<Url> {
+    let url = Url::parse(dest).ok()?;
+    let host = url.domain()?;
+    let (_, extension) = url.path().rsplit_once('.')?;
+    (url.scheme() == "https"
+        && url.origin() == page.origin()
+        && url.port().is_none()
+        && host.contains('.')
+        && !host.ends_with(".localhost")
+        && !host.ends_with(".local")
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && safe_link(&url)
+        && matches!(extension.to_ascii_lowercase().as_str(), "webp" | "png" | "jpg" | "jpeg" | "gif" | "avif"))
+    .then_some(url)
+}
+
+// Collapse each image and its alt text into one escaped element. Never pass
+// imported HTML through. A preview or README has no article origin.
+fn markdown<'a>(source: &'a str, page: Option<&'a Url>) -> impl Iterator<Item = Event<'a>> {
+    let mut depth = 0;
+    let mut image = None;
+    let mut alt = String::new();
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    Parser::new_ext(source, options).into_offset_iter().filter_map(move |(event, range)| {
+        if depth > 0 {
+            match event {
+                Event::Start(_) => depth += 1,
+                Event::End(_) => depth -= 1,
+                Event::Text(ref s) | Event::Code(ref s) if image.is_some() => alt.push_str(s),
+                _ => {}
+            }
+            if depth != 0 {
+                return None;
+            }
+            let url: Url = image.take()?;
+            let element = maud::html! {
+                img loading="lazy" decoding="async" referrerpolicy="no-referrer" src=(url.as_str()) alt=(alt);
+            };
+            // Keep the original full-size link around legacy diagrams.
+            let element = if matches!(event, Event::End(TagEnd::Link)) {
+                maud::html! { a href=(url.as_str()) rel="noopener noreferrer nofollow" { (element) } }
+            } else {
+                element
+            };
+            alt.clear();
+            return Some(Event::InlineHtml(element.into_string().into()));
         }
-        Event::End(TagEnd::Image) => {
-            images -= 1;
-            false
+        match &event {
+            Event::Html(_) | Event::InlineHtml(_) => return None,
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                image = page.and_then(|page| article_image(page, dest_url));
+                depth = 1;
+                return None;
+            }
+            // Older extension versions saved a linked figure as a stand-alone
+            // [alt text](image.webp) paragraph. Preserve ordinary inline links.
+            Event::Start(Tag::Link { dest_url, .. })
+                if page.is_some()
+                    && (range.start == 0 || source[..range.start].ends_with("\n\n"))
+                    && (range.end == source.len() || source[range.end..].starts_with("\n\n"))
+                    && !source[range].starts_with("[![") =>
+            {
+                if let Some(url) = page.and_then(|page| article_image(page, dest_url)) {
+                    image = Some(url);
+                    depth = 1;
+                    return None;
+                }
+            }
+            _ => {}
         }
-        Event::Html(_) | Event::InlineHtml(_) => false,
-        _ => images == 0,
+        Some(event)
     })
 }
 
 pub(super) fn preview(source: &str) -> String {
     let mut text = String::new();
-    for event in markdown(source) {
+    for event in markdown(source, None) {
         match event {
             Event::Text(s) | Event::Code(s) => text.push_str(&s),
             Event::SoftBreak
@@ -62,14 +121,14 @@ fn safe_link(url: &Url) -> bool {
             .any(|part| matches!(part.to_ascii_lowercase().as_str(), "logout" | "signout" | "log-out" | "sign-out"))
 }
 
-pub(super) fn render(source: &str, repo: Option<&str>) -> maud::Markup {
-    let base = repo
-        .and_then(|repo| Url::parse(&format!("{}/blob/HEAD/README.md", repo.trim_end_matches('/'))).ok())
+pub(super) fn render(source: &str, url: Option<&Url>, github: bool) -> maud::Markup {
+    let base = url
+        .filter(|_| github)
+        .and_then(|repo| Url::parse(&format!("{}/blob/HEAD/README.md", repo.as_str().trim_end_matches('/'))).ok())
         .filter(|url| url.scheme() == "https" && url.host_str() == Some("github.com"));
-    // Keep the label of rejected links. The only HTML events introduced
-    // here are our own Maud-escaped anchors, never the source markup.
+    // Keep the label of rejected links.
     let mut links = Vec::new();
-    let events = markdown(source).filter_map(|event| match event {
+    let events = markdown(source, url.filter(|_| !github)).filter_map(|event| match event {
         Event::Start(Tag::Link { dest_url, .. }) => {
             let url = Url::options().base_url(base.as_ref()).parse(&dest_url).ok().filter(safe_link);
             links.push(url.is_some());
@@ -117,11 +176,57 @@ See **our** [guide](docs/setup.md) for `install`."#;
 
     #[test]
     fn reader_formats_prose_without_loading_images() {
-        let body = render(README, Some("https://github.com/org/project")).into_string();
+        let body = render(README, Url::parse("https://github.com/org/project").ok().as_ref(), true).into_string();
         assert!(body.contains("<h1>Getting started</h1>"));
         assert!(body.contains("<strong>our</strong>"));
         assert!(body.contains("https://github.com/org/project/blob/HEAD/docs/setup.md"));
         assert!(!body.contains("<img") && !body.contains("shields.io"));
+    }
+
+    #[test]
+    fn article_figures_keep_their_position_and_legacy_links_work() {
+        let page = Url::parse("https://sebastianraschka.com/blog/2026/mistral-5-architecture-notes.html").unwrap();
+        let image = "https://sebastianraschka.com/llm-architecture-gallery/images/architectures/mistral-5-flash-preview-422b-a24b.webp";
+        for figure in
+            [format!("[Diagram]({image})"), format!("[![Diagram]({image})]({image})"), format!("![Diagram]({image})")]
+        {
+            let source = format!("Intro\n\n{figure}\n\nFigure 1. [Read more]({image})");
+            let body = render(&source, Some(&page), false).into_string();
+            assert_eq!(body.matches("<img ").count(), 1, "{body}");
+            assert!(body.contains(r#"referrerpolicy="no-referrer""#));
+            assert!(body.contains(&format!(r#"src="{image}" alt="Diagram""#)));
+            assert!(body.contains("Figure 1. <a href="));
+            if figure.starts_with('[') {
+                assert!(body.contains("><img ") && body.contains("></a>"));
+            }
+        }
+    }
+
+    #[test]
+    fn only_safe_article_images_render_and_alt_text_is_escaped() {
+        let page = Url::parse("https://example.org/article").unwrap();
+        let source = r#"![bad](https://other.example/test.jpg) ![bad](https://example.org/private.png?sig=secret)
+![bad](https://example.org/logout/pic.webp) ![bad](https://user:pass@example.org/file.jpg)
+![bad](data:text/html,test) ![bad](https://example.org/test.svg) ![bad](http://example.org/test.png)
+![a "quote" & b](https://example.org/safe.png)"#;
+        let body = render(source, Some(&page), false).into_string();
+        assert_eq!(body.matches("<img ").count(), 1);
+        assert!(body.contains("a &quot;quote&quot; &amp; b"));
+        assert!(!body.contains("bad") && !body.contains("secret"));
+        assert!(preview(source).is_empty());
+    }
+
+    #[test]
+    fn readme_formats_github_tables_tasks_and_fences() {
+        let body = render(
+            "| Feature | Status |\n|---|---|\n| Import | ~~Soon~~ |\n\n- [x] Done\n\n```rust\nlet a = 1;\n```",
+            None,
+            true,
+        )
+        .into_string();
+        assert!(body.contains("<table>") && body.contains("<del>Soon</del>"));
+        assert!(body.contains("checkbox") && body.contains("checked") && body.contains("disabled"));
+        assert!(body.contains(r#"<code class="language-rust">let a = 1;"#));
     }
 
     #[test]
@@ -132,6 +237,7 @@ See **our** [guide](docs/setup.md) for `install`."#;
              [unsafe](javascript:bad) [relative](/file) ![tracker](https://tracker.example/) \
              [article](https://example.org/item?id=42)",
             None,
+            false,
         )
         .into_string();
         assert_eq!(body.matches("<a ").count(), 1);
@@ -144,7 +250,8 @@ See **our** [guide](docs/setup.md) for `install`."#;
     fn reader_sanitizes_html_and_markdown_but_keeps_code_literal() {
         let body = render(
             "<script>alert(1)</script>\n\n<b onclick='evil()'>Hi</b> [click](javascript:evil)\n\n`<img>`",
-            Some("https://github.com/a/b"),
+            Url::parse("https://github.com/a/b").ok().as_ref(),
+            true,
         )
         .into_string();
         assert!(body.contains("Hi") && body.contains("&lt;img&gt;"));
