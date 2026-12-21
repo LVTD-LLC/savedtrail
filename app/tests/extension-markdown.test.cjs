@@ -36,6 +36,17 @@ test('capture sends Markdown separately from the highlight and survives a failed
     await assert.rejects(popup.capture({url:'chrome://settings/'}));
 });
 
+test('private URLs stay out of the bookmark address, title and selection', () => {
+    const {prepare} = require('../../extension/model.js');
+    for (const suffix of ['?auth=private','#access_token=private','?X-Amz-Signature=private','?api_key=private']) {
+        assert.throws(()=>prepare({url:'https://example.org/'+suffix}), /private/);
+    }
+    const text = 'Read https://example.org/hide?id=3&auth=private';
+    const result = prepare({url:'https://example.org/?id=3',title:text,context:text});
+    assert.equal(result.title,'Read [private link]');
+    assert.equal(result.context,'Read [private link]');
+});
+
 test('X and Twitter skip page conversion even on ordinary profile pages', () => {
     for (const host of ['x.com', 'mobile.twitter.com']) {
         let converted = false;
@@ -63,7 +74,8 @@ test('worker submits Markdown once and retries a rejected large form as a link',
     const url = 'https://savedtrail.com/library/capture';
     assert.equal((await scope.submit(fields)).contentSkipped, undefined);
     assert.equal((await scope.submit(fields)).contentSkipped, true);
-    assert.deepEqual(requests,[{url:url+'/content',fields},{url:url+'/content',fields},{url,fields:link}]);
+    const capture = {url:url+'/content',fields:{...fields,page_markdown:'true'}};
+    assert.deepEqual(requests,[capture,capture,{url,fields:link}]);
 });
 
 test('editing a note never resubmits the page text', async () => {
@@ -107,6 +119,7 @@ test('Chromium extracts readable Markdown from the rendered page, with no form v
         <table><tr><th>One</th><th>Two</th></tr><tr><td>1</td><td>2</td></tr></table>
         </article></main>
         <script>
+        ${script('model.js')}
         ${script('markdown.js')}
         document.querySelector('article').insertAdjacentHTML('beforeend','<p>Loaded later</p>');
         const article = pageMarkdown();
@@ -116,9 +129,20 @@ test('Chromium extracts readable Markdown from the rendered page, with no form v
         const feed = pageMarkdown();
         document.body.innerHTML = '<div hidden><article>Secret</article></div>';
         const hidden = pageMarkdown();
+        function sample(url, html) {
+            document.body.innerHTML = html;
+            document.querySelector('base').href = url;
+            return pageMarkdown(new URL(url));
+        }
+        const layout = sample('https://example.org/blog', '<table><tr><td><table><tr><td>First<br><br>Second <a href="#n">1</a></td></tr></table></td></tr></table>');
+        const wiki = sample('https://en.wikipedia.org/wiki/Test', '<main>Languages<div class="mw-parser-output"><table class="infobox"><tr><td>Author</td></tr></table><p>Lead<sup class="reference">1</sup></p><h2>History<span class="mw-editsection">edit</span></h2></div></main>');
+        const paper = sample('https://arxiv.org/abs/1', '<main>Subject<div id="abs"><h1>Title</h1><div class="authors"><a href="/search">Jane</a></div><blockquote class="abstract"><span class="descriptor">Abstract:</span>Findings</blockquote></div>Tools</main>');
+        const thread = sample('https://news.ycombinator.com/item?id=9', '<div class="fatitem">menu<div class="toptext">Question</div></div><div class="comment-tree"><div class="comtr"><span class="comhead"><a href="user?id=ada">ada</a></span><a href="/hide?auth=private">hide</a><div class="commtext">Answer</div></div></div>');
+        const links = sample('https://example.org/', '<p><a href="/account?%61uth=private">Profile</a> <a href="/out?next=%2Fhide%3Fauth%3Dprivate">Hide</a> <a href="/logout">Logout</a> <a href="/doc?id=5">Paper</a> <img src="/image?sig=private" alt="View"> https://example.org/?TOKEN=private</p>');
+        const clipped = sample('https://example.org/', '<p>'+'x'.repeat(9800)+'</p><p><a href="/'+'a'.repeat(500)+'">Long link</a></p>');
         document.body.textContent = '\\0' + '🌍'.repeat(10001);
         const long = pageMarkdown();
-        document.body.textContent = encodeURIComponent(JSON.stringify({article,fallback,feed,hidden,
+        document.body.textContent = encodeURIComponent(JSON.stringify({article,fallback,feed,hidden,layout,wiki,paper,thread,links,clipped,
             length:[...long].length, intact:long === '🌍'.repeat(10000)}));
         </script>`);
     // Ubuntu's hosted runners restrict unprivileged user namespaces. Only
@@ -137,6 +161,12 @@ test('Chromium extracts readable Markdown from the rendered page, with no form v
     assert.equal(result.fallback,'Fallback text');
     assert.equal(result.feed,'One\n\nTwo');
     assert.equal(result.hidden,'');
+    assert.equal(result.layout,'First\n\nSecond 1');
+    assert.equal(result.wiki,'Lead\n\n## History');
+    assert.equal(result.paper,'Jane\n\n## Abstract\n\nFindings');
+    assert.equal(result.thread,'Question\n\n---\n\n**[ada](https://news.ycombinator.com/user?id=ada)**  \nAnswer');
+    assert.equal(result.links,'Profile Hide Logout [Paper](https://example.org/doc?id=5) View \\[private link\\]');
+    assert.equal(result.clipped,'x'.repeat(9800)+'\n\n…');
     assert.equal(result.length,10000);
     assert.ok(result.intact);
 });

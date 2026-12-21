@@ -7,7 +7,7 @@ async function submit(fields) {
     const endpoint = 'https://savedtrail.com/library/capture' + suffix;
     const response = await fetch(endpoint, {
         method: 'POST',
-        body: new URLSearchParams(fields),
+        body: new URLSearchParams(fields.content ? {...fields, page_markdown:true} : fields),
         credentials: 'include',
         redirect: 'manual',
         signal: AbortSignal.timeout(15000)

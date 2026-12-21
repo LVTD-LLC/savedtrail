@@ -22,8 +22,8 @@ function editor({content, ...item}, saved) {
     if (item.post_id) {
         note.textContent = 'FxTwitter receives the post ID to fetch public text.';
     } else if (content && !saved.contentSkipped) {
-        note.textContent = [...content].length === 10000 ?
-            'Page text reached the 10,000-character limit.' : 'Page text included as Markdown.';
+        note.textContent = [...content].length === 10000 || content.endsWith('\n\n…') ?
+            'Page text shortened to fit the 10,000-character limit.' : 'Page text included as Markdown.';
     } else {
         note.textContent = 'No page text captured.';
     }

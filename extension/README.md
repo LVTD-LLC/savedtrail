@@ -10,8 +10,11 @@ developer account, API key or X password required.
 - For ordinary pages, the extension converts the loaded article or main text
   to Markdown and sends up to 10,000 characters to SavedTrail. Open the
   bookmark in Library to see **Content**. Highlights and notes stay separate.
-  Saving again keeps the longer capture. If Chrome can only read the address
+  Saving the page again updates the text on a manual bookmark, even if the
+  new text is shorter. If Chrome can only read the address
   and title, the extension still saves the link.
+  The extension skips common account links and addresses with recognized
+  access tokens. It cannot detect every secret.
   **Private pages can include sensitive text and links.** Save only pages
   you want searchable by your connected agents.
 - On an X post the extension saves its permalink and ID, even when the text is collapsed.
@@ -70,7 +73,13 @@ are left alone.
 The extension uses ongoing permission on savedtrail.com to submit to
 `/library/capture`, `/library/capture/content` or `/library/capture/x`. The
 converter runs only when saving a page, skips X and Twitter, and sends
-no raw HTML.
+no raw HTML. It treats layout tables as ordinary text and preserves data tables
+with header rows. Wikipedia articles, arXiv abstracts and Hacker News threads
+have additional rules to remove controls and unrelated text.
+
+Version 0.1.19 uses the updated server for Markdown display and shorter
+replacement captures. After deployment, save a page again to replace an older
+capture. Existing stored content is not changed automatically.
 
 Run `node --test app/tests/extension*.test.cjs` from the repo root.
 The DOM test runs when Chrome or Chromium is installed.

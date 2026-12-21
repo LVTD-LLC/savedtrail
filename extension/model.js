@@ -11,20 +11,40 @@ function postLink(raw) {
     return match && validPostId(match[2]) ? 'https://x.com/' + match[1] + '/status/' + match[2] : null;
 }
 
+// Check the address, embedded links and visible URLs. Also catch encoded
+// query keys and redirects that contain another URL.
+function privateLink(url) {
+    if (url.username || url.password) return true;
+    let value = url.href;
+    for (let i = 0; i < 3; i++) {
+        if (/[?&#;](?:auth|authorization|code|key|api[_-]?key|sid|session(?:id)?|sig|[\w-]*(?:token|signature|secret|csrf|password))=/i.test(value) ||
+            /\/(?:log[-_]?out|sign[-_]?out)(?:[/?#.]|$)/i.test(value)) return true;
+        if (!value.includes('%')) break;
+        value = value.replace(/%([a-f\d]{2})/ig, (_, hex) => String.fromCharCode(parseInt(hex,16)));
+    }
+    return false;
+}
+
+function redactLinks(value) {
+    return value.replace(/https?:\/\/[^\s<>"']+/gi, raw =>
+        URL.canParse(raw) && privateLink(new URL(raw)) ? '[private link]' : raw);
+}
+
 function prepare({url, title, context}) {
     const link = new URL(url);
     if (!/^https?:$/.test(link.protocol) || link.username || link.password || link.href.length > 1800) {
         throw new Error('Choose a normal HTTP or HTTPS page with a shorter URL.');
     }
+    if (privateLink(link)) throw new Error('This address may contain a private access code. Open a public link to save it.');
     const encoder = new TextEncoder();
     let remaining = 500;
     let label = '';
-    for (const char of title?.trim() || link.hostname) {
+    for (const char of redactLinks(title?.trim() || link.hostname)) {
         remaining -= encoder.encode(char).length;
         if (remaining < 0) break;
         label += char;
     }
-    return {url: link.href, title: label, context: Array.from(context || '').slice(0, 4000).join('')};
+    return {url: link.href, title: label, context: Array.from(redactLinks(context || '')).slice(0, 4000).join('')};
 }
 
 function preparePost(url, publishedAt) {

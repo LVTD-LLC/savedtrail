@@ -724,7 +724,10 @@ to recover those details.
 The [Chrome extension](extension/README.md) converts the loaded page to
 Markdown in the active tab. It submits up to 10,000 characters to
 `POST /library/capture/content` as `content`, separate from the highlighted
-passage in `context`. The bookmark reader shows ordinary page content as escaped text.
+passage in `context`. The reader formats Markdown for manual bookmarks,
+ignores embedded HTML and remote images, and shows plain text in list previews.
+A nonempty `page_markdown=true` capture refreshes the previous snapshot on a
+manual bookmark, even if the new snapshot is shorter.
 When extraction fails the extension can still save the link. Subsequent
 title and note edits use `POST /library/capture` without resending the page.
 
