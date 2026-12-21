@@ -81,7 +81,7 @@ const imports = {
         reopen:'Open X History → Bookmarks to start another import.',
         permission:'Allow temporary access to X, its public web files and cookies. SavedTrail reads only X’s anti-CSRF cookie.'},
     reddit:{labels:{running:'Importing Reddit saved items',complete:'Saved posts and comments imported'},
-        intro:'Save your Reddit saved posts and comments with their text. Reddit lists only your most recent saves, about 1,000.',
+        intro:'Save your Reddit saved posts with their top comments, and saved comments. About one post a second. Reddit lists only your most recent saves, about 1,000.',
         closing:'You can close Reddit and this popup. Keep Chrome open.',
         reopen:'Open your Reddit Saved page to start another import.',
         permission:'Allow temporary access to reddit.com. Chrome supplies your Reddit sign-in. SavedTrail never reads Reddit cookies.'}

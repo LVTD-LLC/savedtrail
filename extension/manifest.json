@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SavedTrail",
   "description": "Save page text as Markdown, highlights, Chrome bookmarks, X bookmarks and Reddit saved items to your private SavedTrail library.",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "optional_permissions": ["cookies", "bookmarks"],
   "optional_host_permissions": ["https://x.com/*", "https://api.x.com/*", "https://abs.twimg.com/*", "https://www.reddit.com/*"],

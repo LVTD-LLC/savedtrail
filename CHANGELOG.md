@@ -1,5 +1,7 @@
 # Changelog
 
+- Reddit imports now include the top comments and replies under each saved post, with authors and scores, so discussions are searchable. Run the import again to add them to posts you already imported.
+
 - Import Reddit saved posts and comments from the Chrome extension: open your Saved page, start a background import and close the tab. Text, author, date and community (as an `r/…` tag) are searchable. Filter with `source=reddit` in Library, REST and MCP.
 
 - Sync Chrome bookmarks from the extension: turn it on in the popup to import existing bookmarks with folders as tags and original save dates, then keep new, renamed and moved bookmarks up to date. Filter with `source=chrome` in Library, REST and MCP.

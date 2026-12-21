@@ -3384,7 +3384,7 @@ async fn reddit_saved_batches_keep_text_and_merge_with_existing_bookmarks(pool: 
         {"id":"t3_1abc","url":post,"title":"Duplicate"},
         {"id":"t3_zzz","url":"https://example.com/r/rust/comments/zzz/x/","title":"Elsewhere"},
         {"id":"t3_9xyz","url":"https://www.reddit.com/r/rust/comments/other/x/","title":"Wrong ID"},
-        {"id":"t3_long","url":"https://www.reddit.com/r/rust/comments/long/x/","title":"Too long","content":"x".repeat(10_001)}
+        {"id":"t3_long","url":"https://www.reddit.com/r/rust/comments/long/x/","title":"Too long","content":"x".repeat(20_001)}
     ]});
     assert_ne!(send(&app, json_post(path, &batch, None)).await.0, StatusCode::OK);
     let (status, _, body) = send(&app, json_post(path, &batch, Some(&cookie))).await;

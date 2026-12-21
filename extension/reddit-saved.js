@@ -1,8 +1,11 @@
-// Read the signed-in user's own saved listing from Reddit's JSON view of
-// the same page. Chrome supplies the session; no cookie is read and nothing
-// is ever written to Reddit.
+// Read the signed-in user's own saved listing, and the comments under each
+// saved post, from Reddit's JSON view of the same pages. Chrome supplies the
+// session; no cookie is read and nothing is ever written to Reddit.
 const redditBatch = 50;
 const redditBatchBytes = 150000;
+// Posts whose comments are fetched before one write and checkpoint.
+const redditChunk = 10;
+const redditTextLimit = 20000;
 
 function clip(value, limit) {
     return Array.from(value).slice(0, limit).join('');
@@ -37,6 +40,8 @@ function redditItem(child) {
     }
     const item = {id:child.kind + '_' + data.id, url:fields.url, title:fields.title,
         content:clip(redactLinks(text), 10000)};
+    // Enumerable only here, so the request path never reaches SavedTrail.
+    if (post) Object.defineProperty(item, 'thread', {value:new URL(fields.url).pathname + '.json'});
     if (typeof data.author === 'string' && /^[\w-]{1,20}$/.test(data.author)) item.author = data.author;
     if (typeof data.subreddit === 'string' && /^\w{1,21}$/.test(data.subreddit)) item.subreddit = data.subreddit;
     const created = Number(data.created_utc) * 1000;
@@ -60,13 +65,74 @@ function savedPage(body) {
     return {items, next:listing.after ?? null};
 }
 
-async function redditFetch(path, signal) {
+// The top comments in Reddit's order, replies quoted under their parent.
+// Stop at the first comment that no longer fits, so none is cut mid-sentence.
+function redditComments(body, room) {
+    const thread = Array.isArray(body) && body.length === 2 ? body[1] : null;
+    if (thread?.kind !== 'Listing' || !Array.isArray(thread.data?.children)) return '';
+    const parts = [];
+    let full = false;
+    function visit(children, depth) {
+        for (const child of children) {
+            if (full) return;
+            const data = child?.data;
+            if (child?.kind !== 't1' || !data) continue; // "Load more" stubs.
+            const text = clip(redactLinks(redditText(data.body)), 2000);
+            const bot = data.stickied === true || data.author === 'AutoModerator';
+            if (text && !bot) {
+                const author = typeof data.author === 'string' && /^[\w-]{1,20}$/.test(data.author) ? 'u/' + data.author : 'deleted';
+                const points = Number.isFinite(data.score) ? ' · ' + data.score + (data.score === 1 ? ' point' : ' points') : '';
+                const quote = '> '.repeat(depth);
+                const part = ('**' + author + '**' + points + '\n\n' + text).split('\n')
+                    .map(line => (quote + line).trimEnd()).join('\n');
+                if (Array.from(part).length + 2 > room) {
+                    full = true;
+                    return;
+                }
+                room -= Array.from(part).length + 2;
+                parts.push(part);
+            }
+            const replies = data.replies?.data?.children;
+            if (depth < 3 && Array.isArray(replies)) visit(replies, bot || !text ? depth : depth + 1);
+        }
+    }
+    visit(thread.data.children, 0);
+    return parts.join('\n\n');
+}
+
+// A thread that is private, gone or failing leaves the post without comments.
+async function addComments(item, signal) {
+    const heading = '## Comments\n\n';
+    const room = redditTextLimit - Array.from(item.content).length - heading.length - 2;
+    if (!item.thread || room < 200) return;
+    const body = await redditFetch(item.thread + '?' + new URLSearchParams({raw_json:'1',sort:'top',limit:'100',depth:'4'}), signal, true);
+    const comments = redditComments(body, room);
+    if (comments) item.content = (item.content + '\n\n' + heading + comments).trim();
+}
+
+function redditPause(ms, signal) {
+    return new Promise(resolve => {
+        const timer = setTimeout(resolve, ms);
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, {once:true});
+    });
+}
+
+// Reddit reports how many requests remain. Slow down before it refuses one.
+let redditResume = 0;
+async function redditFetch(path, signal, optional = false) {
+    if (redditResume > Date.now()) await redditPause(redditResume - Date.now(), signal);
     const response = await fetch('https://www.reddit.com' + path, {
         credentials:'include',redirect:'error',cache:'no-store',headers:{accept:'application/json'},
         signal:AbortSignal.any([signal,AbortSignal.timeout(25000)])
     }).catch(() => { throw new Error('Could not reach Reddit. Check your Reddit sign-in, then retry.'); });
+    const remaining = Number(response.headers.get('x-ratelimit-remaining'));
+    const reset = Number(response.headers.get('x-ratelimit-reset'));
+    if (response.headers.has('x-ratelimit-remaining') && remaining < 2 && reset > 0) {
+        redditResume = Date.now() + Math.min(reset, 25) * 1000;
+    }
+    if (response.status === 429) throw new Error('Reddit rate limit reached. Wait a few minutes, then resume.');
+    if (optional && (response.status === 403 || response.status === 404 || response.status >= 500)) return null;
     if (response.status === 401 || response.status === 403) throw new Error('Check your Reddit sign-in, then retry.');
-    if (response.status === 429) throw new Error('Reddit rate limit reached. Wait before retrying.');
     if (!response.ok) throw new Error('Reddit returned HTTP ' + response.status + '. Retry to continue.');
     return response.json().catch(() => null);
 }
@@ -130,10 +196,17 @@ async function runSavedPages(job, signal) {
         const fresh = [...items.values()].filter(item => !seen.has(item.id));
         const first = job.ids.length;
         fresh.forEach((item, index) => { item.saved_at = new Date(job.started - first - index).toISOString(); });
-        for (const batch of redditBatches(fresh)) {
+        for (let start = 0; start < fresh.length; start += redditChunk) {
+            const chunk = fresh.slice(start, start + redditChunk);
+            for (const item of chunk) {
+                if (!item.thread) continue;
+                await addComments(item, signal);
+                await redditPause(1000, signal);
+                if (signal.aborted) return;
+            }
             if (signal.aborted) return;
-            await submitReddit(batch);
-            for (const item of batch) {
+            for (const batch of redditBatches(chunk)) await submitReddit(batch);
+            for (const item of chunk) {
                 seen.add(item.id);
                 job.ids.push(item.id);
             }
@@ -152,4 +225,4 @@ async function runSavedPages(job, signal) {
     }
 }
 
-if (typeof module !== 'undefined') module.exports = {redditItem, savedPage, redditBatches};
+if (typeof module !== 'undefined') module.exports = {redditItem, savedPage, redditBatches, redditComments};

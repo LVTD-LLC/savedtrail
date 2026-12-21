@@ -653,8 +653,8 @@ test('Reddit batches stay under the item and byte limits', () => {
 });
 
 const redditGrant = {origins:['https://www.reddit.com/*'],permissions:[]};
-function redditWorker({session={},pages=[],me,write}={}) {
-    const requested = [], batches = [], released = [], alarms = new Set();
+function redditWorker({session={},pages=[],me,write,thread}={}) {
+    const requested = [], batches = [], released = [], alarms = new Set(), threads = [];
     let listener, alarm;
     const runtime = {getURL:name=>'chrome-extension://test/'+name,onMessage:{addListener(fn) { listener=fn; }},
         onStartup:{addListener() {}},onInstalled:{addListener() {}}};
@@ -687,7 +687,14 @@ function redditWorker({session={},pages=[],me,write}={}) {
                 requested.push('me');
                 return Response.json(me ?? {});
             }
-            assert.equal(api.pathname,'/user/ann/saved.json');
+            if (api.pathname !== '/user/ann/saved.json') {
+                assert.match(api.pathname,/^\/r\/rust\/comments\/\w+\/why_rust\/\.json$/);
+                assert.equal(api.searchParams.get('sort'),'top');
+                assert.equal(api.searchParams.get('raw_json'),'1');
+                threads.push(api.pathname.split('/')[4]);
+                const reply = thread ? thread(api.pathname.split('/')[4]) : [listing([]),listing([])];
+                return reply instanceof Response ? reply : Response.json(reply);
+            }
             assert.equal(api.searchParams.get('limit'),'100');
             assert.equal(api.searchParams.get('raw_json'),'1');
             requested.push(api.searchParams.get('after'));
@@ -700,7 +707,7 @@ function redditWorker({session={},pages=[],me,write}={}) {
     }
     const command=bookmarks=>new Promise(resolve=>listener({bookmarks},{url:runtime.getURL('review.html')},resolve));
     const done=()=>vm.runInContext('running?.done',scope);
-    return {command,done,alarm:()=>alarm({name:'savedtrail-bookmark-import'}),session,local,requested,batches,released,alarms};
+    return {command,done,alarm:()=>alarm({name:'savedtrail-bookmark-import'}),session,local,requested,batches,released,alarms,threads};
 }
 const startReddit = {action:'start',tabId:1,grant:redditGrant,source:'reddit',user:'ann'};
 
@@ -710,7 +717,10 @@ test('the service worker imports Reddit saved items across pages in listing orde
     assert.equal((await w.command(startReddit)).ok,true);
     await w.done();
     assert.deepEqual(w.requested,[null,'t3_p99']);
-    assert.deepEqual(w.batches.map(batch=>batch.length),[50,50,31]);
+    // Comments are read ten posts at a time, then written and checkpointed.
+    assert.deepEqual(w.batches.map(batch=>batch.length),[...Array(13).fill(10),1]);
+    assert.equal(w.threads.length,130);
+    assert.deepEqual(w.threads.slice(0,2),['p0','p1']);
     const sent = w.batches.flat();
     assert.equal(sent[0].id,'t3_p0');
     assert.equal(sent[130].id,'t1_k1');
@@ -810,11 +820,63 @@ test('the popup on the Reddit Saved page asks only for reddit.com and ignores an
     const context=vm.createContext({chrome,document,redditSaved,capture:async()=>[]});
     await vm.runInContext(fs.readFileSync(require.resolve('../../extension/review.js'),'utf8'),context);
     await new Promise(resolve=>setImmediate(resolve));
-    assert.match(info[0].textContent,/Reddit saved posts and comments/);
+    assert.match(info[0].textContent,/Reddit saved posts with their top comments/);
     assert.match(footer.textContent,/never reads Reddit cookies/);
     assert.deepEqual(buttons.map(b=>b.textContent),['Start background import']);
     await buttons[0].onclick();
     assert.deepEqual(JSON.parse(JSON.stringify(requests)),[{permissions:[],origins:['https://www.reddit.com/*']}]);
     assert.deepEqual(JSON.parse(JSON.stringify(messages[0].bookmarks)),
         {action:'start',tabId:7,grant:{origins:['https://www.reddit.com/*'],permissions:[]},source:'reddit',user:'ann'});
+});
+
+function redditReply(author, body, score, replies = [], extra = {}) {
+    return {kind:'t1',data:{author,body,score,replies:replies.length ? listing(replies) : '',...extra}};
+}
+const redditThread = comments => [listing([redditPost('1abc')]),listing(comments)];
+
+test('Reddit comments keep order, authors, scores and quoted replies, and stop before the text limit', () => {
+    const {redditComments} = redditScope();
+    const thread = redditThread([
+        redditReply('AutoModerator','Rules reminder',1,[],{stickied:true}),
+        redditReply('alice','Ownership\nmatters.',120,[
+            redditReply('bob','Agreed, see https://example.org/a?token=secret',1,[redditReply('carol','Deep',3)]),
+            {kind:'more',data:{count:40}},
+        ]),
+        redditReply('[deleted]','[removed]',5,[redditReply('dave','Orphaned reply',2)]),
+        redditReply('erin','Second thread',-4),
+    ]);
+    assert.equal(redditComments(thread, 5000), [
+        '**u/alice** · 120 points\n\nOwnership\nmatters.',
+        '> **u/bob** · 1 point\n>\n> Agreed, see [private link]',
+        '> > **u/carol** · 3 points\n> >\n> > Deep',
+        '**u/dave** · 2 points\n\nOrphaned reply',
+        '**u/erin** · -4 points\n\nSecond thread',
+    ].join('\n\n'));
+    assert.equal(redditComments(thread, 60), '**u/alice** · 120 points\n\nOwnership\nmatters.');
+    assert.equal(redditComments(thread, 10), '');
+    for (const body of [null, {}, [listing([])], [listing([]),{kind:'t3'}], {error:403}]) assert.equal(redditComments(body, 5000), '');
+});
+
+test('saved posts gain their comments, saved comments are left alone and an unreadable thread is skipped',async()=>{
+    const posts = [redditPost('a1'),redditPost('b2'),redditComment('k1'),redditPost('c3',{selftext:'x'.repeat(10000)})];
+    const w=redditWorker({pages:[listing(posts)],thread:id=>id === 'b2' ? new Response('',{status:403}) :
+        redditThread([redditReply('alice','y'.repeat(1900),7),redditReply('bob','Short',2)])});
+    await w.command(startReddit);
+    await w.done();
+    assert.deepEqual(w.threads,['a1','b2','c3']);
+    const [a,b,k,c] = w.batches.flat();
+    assert.equal(a.content,'Because **safety**.\n\n## Comments\n\n**u/alice** · 7 points\n\n'+'y'.repeat(1900)+'\n\n**u/bob** · 2 points\n\nShort');
+    assert.equal(b.content,'Because **safety**.');
+    assert.equal(k.content,'Good point.');
+    assert.ok(c.content.endsWith('**u/bob** · 2 points\n\nShort'));
+    assert.ok([...c.content].length <= 20000);
+    assert.equal(a.thread,undefined);
+    assert.equal(w.session.importStatus.phase,'complete');
+
+    const limited=redditWorker({pages:[listing([redditPost('a1')])],thread:()=>new Response('',{status:429})});
+    await limited.command(startReddit);
+    await limited.done();
+    assert.equal(limited.session.importStatus.phase,'failed');
+    assert.match(limited.session.importStatus.message,/rate limit/);
+    assert.equal(limited.batches.length,0);
 });
