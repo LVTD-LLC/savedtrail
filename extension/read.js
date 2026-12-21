@@ -16,5 +16,11 @@
             if (post) posts.push(post);
         }
     }
-    return {url: location.href, title: isBookmarks || permalink ? "" : document.title, highlighted, posts, historyTab};
+    let content = '';
+    if (!onX && /^https?:$/.test(location.protocol)) {
+        try {
+            content = pageMarkdown();
+        } catch { /* A page we cannot convert is still a bookmark. */ }
+    }
+    return {url: location.href, title: isBookmarks || permalink ? "" : document.title, highlighted, posts, historyTab, content};
 })();

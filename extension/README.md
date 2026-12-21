@@ -6,7 +6,14 @@ select the directory containing manifest.json. Pin the extension. No build,
 developer account, API key or X password required.
 
 - On an HTTP(S) page click SavedTrail or use Alt+Shift+S (Option+Shift+S on Mac) to save immediately. Remap at `chrome://extensions/shortcuts`. Highlight a passage
-  first to include it as context. Chrome restricts injection on some sites.
+  first to include it as context.
+- For ordinary pages, the extension converts the loaded article or main text
+  to Markdown and sends up to 10,000 characters to SavedTrail. Open the
+  bookmark in Library to see **Content**. Highlights and notes stay separate.
+  Saving again keeps the longer capture. If Chrome can only read the address
+  and title, the extension still saves the link.
+  **Private pages can include sensitive text and links.** Save only pages
+  you want searchable by your connected agents.
 - On an X post the extension saves its permalink and ID, even when the text is collapsed.
 - To backfill all bookmarks, sign in to X, open
   [History → Bookmarks](https://x.com/i/history) and clear any text selection.
@@ -61,11 +68,12 @@ cancellation or the next browser startup. Previously granted permissions
 are left alone.
 
 The extension uses ongoing permission on savedtrail.com to submit to
-`/library/capture` or `/library/capture/x`. Deploy the server with migration
-0029 before loading 0.1.17. Check sensitive URLs and private text before invoking the extension. Saved content becomes
-searchable by your connected agents.
+`/library/capture`, `/library/capture/content` or `/library/capture/x`. The
+converter runs only when saving a page, skips X and Twitter, and sends
+no raw HTML.
 
-Run `node --test app/tests/extension.test.cjs` from the repo root.
+Run `node --test app/tests/extension*.test.cjs` from the repo root.
+The DOM test runs when Chrome or Chromium is installed.
 To package, zip the manifest, HTML, JavaScript and icons at the ZIP root.
 
 ## Chrome releases

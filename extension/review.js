@@ -10,7 +10,7 @@ function status() {
         (rows.size === 1 ? '✓ Saved · Edits save automatically' : '✓ Saved ' + rows.size + ' bookmarks'));
 }
 
-function editor(item, saved) {
+function editor({content, ...item}, saved) {
     const row = {pending:false, error:null};
     const editId = crypto.randomUUID();
     rows.set(editId, row);
@@ -18,11 +18,16 @@ function editor(item, saved) {
     const link = document.createElement('small');
     link.textContent = link.title = item.url;
     section.append(link);
+    const note = document.createElement('small');
     if (item.post_id) {
-        const note = document.createElement('small');
         note.textContent = 'FxTwitter receives the post ID to fetch public text.';
-        section.append(note);
+    } else if (content && !saved.contentSkipped) {
+        note.textContent = [...content].length === 10000 ?
+            'Page text reached the 10,000-character limit.' : 'Page text included as Markdown.';
+    } else {
+        note.textContent = 'No page text captured.';
     }
+    section.append(note);
     function field(name, tag, value) {
         const label = document.createElement('label');
         label.textContent = name;
