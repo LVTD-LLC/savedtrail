@@ -807,7 +807,7 @@ pub async fn integrations(
                                 " and allow temporary access to reddit.com when Chrome asks." }
                             li { "Once you see " strong { "Importing Reddit saved items" } ", you can close the Reddit tab. Keep Chrome open and stay signed in to both accounts." }
                         }
-                        p { "Chrome reads the list with your Reddit sign-in. " (views::SITE_NAME) " receives each item’s link, title, text, author, community and date, never your Reddit password or cookies. Reddit lists only your most recent saves, about 1,000. Items already in Library stay after they drop off that list." }
+                        p { "Chrome reads the list with your Reddit sign-in. " (views::SITE_NAME) " receives each item’s link, title, text, author, community and date, and the top comments under each saved post, never your Reddit password or cookies. Reddit lists only your most recent saves, about 1,000. Items already in Library stay after they drop off that list." }
                     }
                 }
             }

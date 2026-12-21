@@ -109,7 +109,7 @@ pub async fn capture(
         let Ok((url, title, _)) = library::validate_bookmark(&entry.url, &entry.title, None) else { continue };
         if !valid_link(url.as_str(), &entry.id)
             || content.contains('\0')
-            || content.chars().count() > 10_000
+            || content.chars().count() > 20_000
             || !seen.insert(url.to_string())
         {
             continue;

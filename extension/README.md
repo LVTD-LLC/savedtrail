@@ -52,10 +52,16 @@ developer account, API key or X password required.
   import** and approve temporary access to reddit.com. Once the popup shows
   **Importing Reddit saved items**, you can close the page and popup. The
   service worker reads the JSON view of your saved list with your Reddit
-  sign-in, up to 100 items every two seconds. It never opens a tab, scrolls,
-  votes, saves or unsaves. Each item's link, title, text (up to 10,000
-  characters), author, community and publication date go to SavedTrail. The
-  community becomes an `r/…` tag. Removed posts keep their link and title.
+  sign-in, up to 100 items per request. For each saved post it then reads
+  the post's comment page, about one post a second, so 1,000 saves take
+  around 20 minutes. It never opens a tab, scrolls, votes, saves or unsaves.
+  Each item's link, title, text, author, community and publication date go
+  to SavedTrail. A post's text (up to 10,000 characters) is followed by a
+  **Comments** section with the top comments and their replies up to four
+  levels deep, each with its author and score, until the item reaches
+  20,000 characters. Pinned and AutoModerator comments are left out. A
+  post whose comments cannot be read is saved without them. The community
+  becomes an `r/…` tag. Removed posts keep their link and title.
   Reddit lists only your most recent saves, about 1,000, and does not say
   when you saved them, so items get the import time in Reddit's order.
   Pause, resume and stop work as they do for X. Run the import again for
@@ -91,8 +97,8 @@ Only bookmark fields go to SavedTrail. No credentials are stored or logged.
 
 A Reddit import requests optional access to www.reddit.com only. It needs
 no cookie permission and reads no Reddit cookie. Chrome attaches the
-signed-in session to two read-only requests: the saved list and, when the
-address does not name the account, `/api/me.json`.
+signed-in session to read-only requests: the saved list, each saved post's
+comment page and, when the address does not name the account, `/api/me.json`.
 
 Bookmark IDs, pagination cursors, public script URLs and progress stay in
 extension session memory. The worker stores the list of newly granted
