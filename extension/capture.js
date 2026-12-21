@@ -2,13 +2,15 @@ async function capture(tab) {
     // Chrome can omit URL and title from the action event. Get them in
     // the same document snapshot as the selection instead.
     const frames = await chrome.scripting.executeScript({
-        target: {tabId: tab.id}, files: ['model.js','read.js']
+        target: {tabId: tab.id}, files: ['model.js','markdown.js','read.js']
     }).catch(() => []);
-    const result = frames[0]?.result;
-    if (!result || !URL.canParse(result.url)) {
-        throw new Error('Chrome cannot read this tab. Try a regular web page, not New Tab, Extensions or the Chrome Web Store. If you are on a website, check SavedTrail’s site access in Chrome.');
+    // A restricted HTTP(S) tab may still expose its title and URL. Keep
+    // History and post detection below even when injection was unavailable.
+    const result = frames[0]?.result ?? {url:tab.url, title:tab.title, posts:[]};
+    if (!URL.canParse(result.url)) {
+        throw new Error('Chrome cannot read this tab. Try a regular web page or check SavedTrail’s site access in Chrome.');
     }
-    const page = prepare(result);
+    const page = prepare({...result, context:typeof result.highlighted === 'string' ? result.highlighted : ''});
     const link = new URL(page.url);
     const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host);
     const history = onX && /^\/i\/history(?:\/|$)/.test(link.pathname);
@@ -33,5 +35,6 @@ async function capture(tab) {
     if (bookmarks && !result.highlighted) return [];
     if (bookmarks) throw new Error('Select text inside a post or clear the selection to import history.');
     if (permalink) return [preparePost(permalink)];
-    return [prepare({...page, context: result.highlighted})];
+    if (!onX && result.content) page.content = result.content;
+    return [page];
 }

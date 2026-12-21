@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SavedTrail",
-  "description": "Instantly save a page, highlighted text or selected X bookmarks to your private SavedTrail library.",
-  "version": "0.1.17",
+  "description": "Save page text as Markdown, highlights and selected X bookmarks to your private SavedTrail library.",
+  "version": "0.1.19",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "optional_permissions": ["cookies"],
   "optional_host_permissions": ["https://x.com/*", "https://api.x.com/*", "https://abs.twimg.com/*"],

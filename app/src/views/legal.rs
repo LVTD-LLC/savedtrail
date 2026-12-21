@@ -9,7 +9,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
 pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "December 18, 2026";
+pub const UPDATED: &str = "December 21, 2026";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -130,6 +130,10 @@ pub fn privacy() -> Markup {
                         @if cfg!(feature = "social-login") {
                             " If you sign in with " (providers()) ", we store that account's identifier and receive your email address and whether it has been verified. Accounts created this way have no password."
                         }
+                    }
+                    li {
+                        strong { "Browser bookmarks. " }
+                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and links from pages where you’re signed in. You and the apps you authorize can search this content."
                     }
                 }
                 @if cfg!(feature = "api") {

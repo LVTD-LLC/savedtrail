@@ -719,6 +719,18 @@ Migration 0028 drops the old origin tags, collections and notes and queues a
 fresh sync for connected sources. Disconnected sources must be reconnected
 to recover those details.
 
+### Chrome page capture
+
+The [Chrome extension](extension/README.md) converts the loaded page to
+Markdown in the active tab. It submits up to 10,000 characters to
+`POST /library/capture/content` as `content`, separate from the highlighted
+passage in `context`. The reader formats Markdown for manual bookmarks,
+ignores embedded HTML and remote images, and shows plain text in list previews.
+A nonempty `page_markdown=true` capture refreshes the previous snapshot on a
+manual bookmark, even if the new snapshot is shorter.
+When extraction fails the extension can still save the link. Subsequent
+title and note edits use `POST /library/capture` without resending the page.
+
 ### X bookmark processing
 
 Deploy migration 0029 and the server before loading extension 0.1.17.

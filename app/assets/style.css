@@ -378,9 +378,10 @@ img.account-avatar { object-fit: cover; }
 .bookmark-reader h1 { font-size: clamp(24px, 3.5vw, 34px); font-weight: 700; margin: 12px 0; line-height: 1.22; letter-spacing: -.025em; text-wrap: pretty; }
 .post-photo { display: block; max-width: 100%; height: auto; margin: 16px auto; border-radius: 12px; }
 .reader-post { font-size: clamp(17px, 2vw, 20px); }
-.bookmark-reader h2, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
-.bookmark-reader h2 { font-size: 16px; margin-bottom: 10px; }
+.bookmark-reader > h2, .bookmark-reader .form { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 20px; }
+.bookmark-reader > h2 { font-size: 16px; margin-bottom: 10px; }
 .readme a:empty, .readme p:empty { display: none; }
+.readme h1 { font-size: 26px; }
 .readme > :first-child { margin-top: 0; }
 .endpoint:has(#setup-prompt:not([hidden])) { flex-wrap: wrap; }
 #setup-prompt { width: 100%; min-height: 9rem; }

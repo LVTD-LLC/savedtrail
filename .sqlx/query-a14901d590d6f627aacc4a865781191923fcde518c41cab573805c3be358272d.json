@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)\n         VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()),capture_author($2),$9)\n         ON CONFLICT(user_id,url) DO UPDATE SET\n         source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,\n         author=COALESCE(NULLIF(saved_items.author,''),EXCLUDED.author),\n         published_at=COALESCE(saved_items.published_at,EXCLUDED.published_at),\n         saved_at=LEAST(saved_items.saved_at, EXCLUDED.saved_at),\n         title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,\n         context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,\n         content=CASE WHEN ($10 AND saved_items.source='Manual' AND EXCLUDED.source='Manual' AND EXCLUDED.content<>'')\n                        OR char_length(EXCLUDED.content) >= char_length(saved_items.content)\n                      THEN EXCLUDED.content ELSE saved_items.content END\n         RETURNING title, context",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "context",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "context"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Bool",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a14901d590d6f627aacc4a865781191923fcde518c41cab573805c3be358272d"
+}

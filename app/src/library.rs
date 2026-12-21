@@ -1,4 +1,4 @@
-mod readme_view;
+mod markdown_view;
 
 use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
@@ -222,6 +222,8 @@ pub struct Capture {
     title: String,
     context: Option<String>,
     content: Option<String>,
+    #[serde(default)]
+    page_markdown: bool,
     #[serde(default, with = "time::serde::rfc3339::option")]
     saved_at: Option<time::OffsetDateTime>,
     #[serde(default, with = "time::serde::rfc3339::option")]
@@ -238,7 +240,8 @@ pub struct Details {
 
 /// A second capture must not replace the owner's notes with page text.
 /// Only explicit edits change the title or context. Keep the more complete
-/// source text if a later capture only sees a collapsed post.
+/// source text if a later capture only sees a collapsed post. A fresh
+/// page extraction can remove noise or private links from a longer snapshot.
 pub async fn capture(
     State(state): State<SharedState>,
     CurrentUser(user): CurrentUser,
@@ -272,7 +275,8 @@ pub async fn capture(
          saved_at=LEAST(saved_items.saved_at, EXCLUDED.saved_at),
          title=CASE WHEN $5 THEN EXCLUDED.title ELSE saved_items.title END,
          context=CASE WHEN $6 THEN EXCLUDED.context ELSE saved_items.context END,
-         content=CASE WHEN char_length(EXCLUDED.content) >= char_length(saved_items.content)
+         content=CASE WHEN ($10 AND saved_items.source='Manual' AND EXCLUDED.source='Manual' AND EXCLUDED.content<>'')
+                        OR char_length(EXCLUDED.content) >= char_length(saved_items.content)
                       THEN EXCLUDED.content ELSE saved_items.content END
          RETURNING title, context",
         user.id,
@@ -283,7 +287,8 @@ pub async fn capture(
         input.edit_context.is_some(),
         content,
         input.saved_at,
-        input.published_at
+        input.published_at,
+        input.page_markdown
     )
     .fetch_one(&state.pool)
     .await?;
@@ -450,8 +455,9 @@ pub async fn detail(
             }
             @if post_author.is_none() && !item.content.is_empty() && item.content!=item.title {
                 h2 { @if item.transcript_excerpt.is_some() { @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"} } @else {"Content"} }
-                @if item.source == "GitHub" {
-                    div class="prose readme" { (readme_view::render(&item.content, &item.url)) }
+                @if item.source == "GitHub" || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
+                    @let repo = (item.source == "GitHub").then_some(item.url.as_str());
+                    div class="prose readme" { (markdown_view::render(&item.content, repo)) }
                 } @else {
                     div class="origin-note" { (item.content) }
                 }
@@ -574,11 +580,18 @@ pub async fn page(
                                         @if !item.description.is_empty() {
                                             span class="entry-preview" {(item.description)}
                                         } @else {
-                                            @let preview = readme_view::preview(&item.content);
+                                            @let preview = markdown_view::preview(&item.content);
                                             @if !preview.is_empty() {span class="entry-preview" {(preview)}}
                                         }
                                     } @else {
-                                        @if !item.content.is_empty(){span class="entry-preview" {(item.content.chars().take(280).collect::<String>())}}
+                                        @if !item.content.is_empty() {
+                                            @let preview = if item.source == "Manual" && item.transcript_excerpt.is_none() {
+                                                markdown_view::preview(&item.content)
+                                            } else {
+                                                item.content.chars().take(280).collect::<String>()
+                                            };
+                                            @if !preview.is_empty() {span class="entry-preview" {(preview)}}
+                                        }
                                         @if !item.description.is_empty() {small {(item.description)}}
                                     }
                                     @for tag in item.tags.iter().take(5) {span class="bookmark-tag" {"#" (tag)}}

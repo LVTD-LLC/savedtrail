@@ -3062,7 +3062,9 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
     let app = app(pool);
     let path = "/library/capture/content";
     let base = "url=https://example.com/post&title=Link";
-    let data = format!("{base}&content=Original+fieldwork+%3Cscript%3E");
+    let data = format!(
+        "{base}&context=Selected+quote&content=%23+Notes%0A%0AOriginal+**fieldwork**+%5Bsource%5D(https://example.org/paper)+%3Cscript%3EbadCapture()%3C/script%3E"
+    );
     assert_ne!(send(&app, form(path, &data, None)).await.0, StatusCode::OK);
     let mut cross_site = form(path, &data, Some(&cookie));
     cross_site.headers_mut().insert(header::ORIGIN, "https://evil.example".parse().unwrap());
@@ -3070,7 +3072,7 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
     let (status, _, body) = send(&app, form(path, &data, Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
     let item: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(item["context"], "");
+    assert_eq!(item["context"], "Selected quote");
     let edit = format!("{base}&edit_context=My+thoughts&edit_title=Personal");
     assert_eq!(send(&app, form("/library/capture", &edit, Some(&cookie))).await.0, StatusCode::OK);
     for text in ["", "Original"] {
@@ -3084,8 +3086,22 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
     let (_, _, page) = send(&app, get("/library?q=fieldwork+thoughts", Some(&cookie))).await;
     assert!(page.contains("My thoughts") && !page.contains("Save context"));
     let (_, _, page) = send(&app, get(bookmark_path(&page), Some(&cookie))).await;
-    assert!(page.contains("Original fieldwork &lt;script&gt;") && page.contains("My thoughts</textarea>"));
+    assert!(
+        page.contains("<h1>Notes</h1>")
+            && page.contains("Original <strong>fieldwork</strong>")
+            && page.contains("My thoughts</textarea>")
+    );
+    assert!(page.contains(r#"<a href="https://example.org/paper""#));
+    assert!(!page.contains("<script>badCapture()"));
     assert!(!send(&app, get("/library?q=fieldwork", Some(&other))).await.2.contains("Original fieldwork"));
+    // A cleaner, shorter re-capture can replace a noisy page without changing notes.
+    let clean = format!("{base}&page_markdown=true&content=Clean+**copy**");
+    assert_eq!(send(&app, form(path, &clean, Some(&cookie))).await.0, StatusCode::OK);
+    let list = send(&app, get("/library?q=clean", Some(&cookie))).await.2;
+    assert!(list.contains("Clean copy") && !list.contains("**copy**"));
+    let detail = send(&app, get(bookmark_path(&list), Some(&cookie))).await.2;
+    assert!(detail.contains("Clean <strong>copy</strong>") && detail.contains("My thoughts</textarea>"));
+    assert!(!detail.contains("fieldwork"));
     let large = format!("{base}&content={}", "%F0%9F%8C%8D".repeat(10_000));
     assert_eq!(send(&app, form(path, &large, Some(&cookie))).await.0, StatusCode::OK);
     for invalid in [format!("{large}x"), format!("{base}&content=bad%00text")] {
