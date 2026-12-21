@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prepare, preparePost, postLink} = require('../../extension/model.js');
+const {prepare, preparePost, postLink, redactLinks, redditSaved} = require('../../extension/model.js');
 
 test('only canonical X permalinks, not lookalikes or nested routes', () => {
     assert.equal(postLink('https://mobile.twitter.com/Anne/status/123/photo/1?x=y'), 'https://x.com/Anne/status/123');
@@ -21,7 +21,7 @@ test('X import access is optional and no browsing history or webRequest permissi
     const m = require('../../extension/manifest.json');
     assert.deepEqual(m.permissions, ['activeTab','scripting','storage','alarms']);
     assert.deepEqual(m.optional_permissions, ['cookies','bookmarks']);
-    assert.deepEqual(m.optional_host_permissions, ['https://x.com/*','https://api.x.com/*','https://abs.twimg.com/*']);
+    assert.deepEqual(m.optional_host_permissions, ['https://x.com/*','https://api.x.com/*','https://abs.twimg.com/*','https://www.reddit.com/*']);
     assert.deepEqual(m.host_permissions, ['https://savedtrail.com/*']);
 });
 
@@ -32,7 +32,7 @@ async function collect(url, posts, highlighted = '', historyTab = null) {
         action: {onClicked: {addListener() {}}},
         scripting: {executeScript: async () => [{result: {url, title:'Example', posts, highlighted, historyTab}}]}
     };
-    const scope = vm.createContext({chrome, URL, prepare, preparePost, postLink, importScripts() {}});
+    const scope = vm.createContext({chrome, URL, prepare, preparePost, postLink, redditSaved, importScripts() {}});
     vm.runInContext(fs.readFileSync(require.resolve('../../extension/capture.js'), 'utf8'), scope);
     return scope.capture({id:1});
 }
@@ -384,7 +384,7 @@ test('the progress popup on another tab never autosaves that page and requests o
             onChanged:{addListener:fn=>{change=fn;}}
         }
     };
-    const context=vm.createContext({chrome,document,capture:async()=>{captures++;return [];}});
+    const context=vm.createContext({chrome,document,redditSaved,capture:async()=>{captures++;return [];}});
     await vm.runInContext(fs.readFileSync(require.resolve('../../extension/review.js'),'utf8'),context);
     assert.deepEqual(buttons.map(b=>b.textContent),['Pause','Stop','Save this page']);
     await buttons[0].onclick();
@@ -580,4 +580,241 @@ test('the X import asks only for cookies and the popup explains bookmark sync st
     assert.equal(scope.syncSummary({enabled:true, phase:'idle', total:120, skipped:2}),
         'Chrome bookmarks synced · 120 links · 2 private or unsupported skipped');
     assert.match(scope.syncSummary({enabled:true, phase:'failed', message:'Sign in.'}), /paused\. Sign in\./);
+});
+
+// Reddit saved items: read the signed-in listing, send batches with text.
+const savedUrl = 'https://www.reddit.com/user/ann/saved/';
+function redditPost(id, extra = {}) {
+    return {kind:'t3',data:{id,permalink:'/r/rust/comments/'+id+'/why_rust/',title:'Why Rust '+id,selftext:'Because **safety**.',
+        is_self:true,url:'https://www.reddit.com/r/rust/comments/'+id+'/why_rust/',author:'ferris',subreddit:'rust',
+        created_utc:1700000000,...extra}};
+}
+function redditComment(id) {
+    return {kind:'t1',data:{id,permalink:'/r/rust/comments/1abc/why_rust/'+id+'/',link_title:'Why Rust',body:'Good point.',
+        author:'crab-fan',subreddit:'rust',created_utc:1700000100}};
+}
+const listing = (children, after = null) => ({kind:'Listing',data:{children,after}});
+function redditScope(extra = {}) {
+    const scope = vm.createContext({URL,URLSearchParams,TextEncoder,AbortSignal,prepare,redactLinks,...extra});
+    vm.runInContext(fs.readFileSync(require.resolve('../../extension/reddit-saved.js'),'utf8'),scope);
+    return scope;
+}
+
+test('only the signed-in Saved page offers a Reddit import and is never bookmarked itself', async () => {
+    assert.equal(redditSaved(savedUrl), 'ann');
+    assert.equal(redditSaved('https://old.reddit.com/user/ann-b_1/saved'), 'ann-b_1');
+    assert.equal(redditSaved('https://www.reddit.com/u/me/saved/?type=comments'), 'me');
+    for (const url of [undefined, 'https://www.reddit.com/user/ann/', 'https://www.reddit.com/user/ann/saved/x',
+        'https://www.reddit.com.example/user/ann/saved', 'http://www.reddit.com/user/ann/saved', 'https://www.reddit.com/r/saved/']) {
+        assert.equal(redditSaved(url), null);
+    }
+    assert.equal((await collect(savedUrl, [], 'highlighted')).length, 0);
+    assert.equal((await collect('https://www.reddit.com/r/rust/comments/1abc/why_rust/', [])).length, 1);
+});
+
+test('Reddit posts, link posts and comments keep text, author, community and date, without removed bodies', () => {
+    const {savedPage} = redditScope();
+    const page = savedPage(listing([
+        redditPost('1abc'),
+        redditPost('2def', {is_self:false,selftext:'',url:'https://example.org/article?token=secret'}),
+        redditPost('3ghi', {is_self:false,selftext:'',url:'https://example.org/article'}),
+        redditPost('4jkl', {selftext:'[removed]',author:'[deleted]'}),
+        redditComment('k9xyz'),
+        {kind:'t5',data:{id:'sub'}},
+        redditPost('5mno', {permalink:'https://evil.example/r/rust/comments/5mno/x/'}),
+        redditPost('6pqr', {permalink:'/r/rust/comments/6pqr/x/?session=1'}),
+    ], 't3_4jkl'));
+    assert.equal(page.next, 't3_4jkl');
+    assert.deepEqual([...page.items.keys()], ['t3_1abc','t3_2def','t3_3ghi','t3_4jkl','t1_k9xyz']);
+    assert.deepEqual({...page.items.get('t3_1abc')}, {id:'t3_1abc',url:'https://www.reddit.com/r/rust/comments/1abc/why_rust/',
+        title:'Why Rust 1abc',content:'Because **safety**.',author:'ferris',subreddit:'rust',published_at:'2023-11-14T22:13:20.000Z'});
+    assert.equal(page.items.get('t3_2def').content, '[private link]');
+    assert.equal(page.items.get('t3_3ghi').content, 'https://example.org/article');
+    assert.equal(page.items.get('t3_4jkl').content, '');
+    assert.equal(page.items.get('t3_4jkl').author, undefined);
+    const comment = page.items.get('t1_k9xyz');
+    assert.equal(comment.url, 'https://www.reddit.com/r/rust/comments/1abc/why_rust/k9xyz/');
+    assert.equal(comment.title, 'Comment on: Why Rust');
+    assert.equal(comment.content, 'Good point.');
+    for (const body of [null, {}, {kind:'Listing',data:{children:null}}, listing([], 'https://evil.example')]) {
+        assert.throws(() => savedPage(body), /incomplete saved page/);
+    }
+});
+
+test('Reddit batches stay under the item and byte limits', () => {
+    const {redditBatches} = redditScope();
+    const small = Array.from({length:120}, (_, i) => ({id:'t3_'+i,content:'x'}));
+    assert.deepEqual(Array.from(redditBatches(small), batch => batch.length), [50,50,20]);
+    const large = Array.from({length:10}, (_, i) => ({id:'t3_'+i,content:'é'.repeat(10000)}));
+    const batches = redditBatches(large);
+    assert.equal(Array.from(batches).flat().length, 10);
+    assert.ok(batches.length > 1);
+    for (const batch of batches) assert.ok(Buffer.byteLength(JSON.stringify({items:batch})) < 190 * 1024);
+});
+
+const redditGrant = {origins:['https://www.reddit.com/*'],permissions:[]};
+function redditWorker({session={},pages=[],me,write}={}) {
+    const requested = [], batches = [], released = [], alarms = new Set();
+    let listener, alarm;
+    const runtime = {getURL:name=>'chrome-extension://test/'+name,onMessage:{addListener(fn) { listener=fn; }},
+        onStartup:{addListener() {}},onInstalled:{addListener() {}}};
+    const storage = data=>({get:async()=>structuredClone(data),set:async changes=>Object.assign(data,structuredClone(changes)),
+        remove:async key=>delete data[key]});
+    const local = {};
+    const chrome = {runtime,storage:{session:storage(session),local:storage(local)},action:{setBadgeText:async()=>{}},
+        alarms:{create:async name=>alarms.add(name),clear:async name=>alarms.delete(name),onAlarm:{addListener(fn){alarm=fn;}}},
+        permissions:{remove:async value=>released.push(value)},
+        // No tab is read and no cookie is requested for Reddit.
+        scripting:{executeScript:async()=>{ throw new Error('Unexpected tab read'); }},
+        cookies:{get:async()=>{ throw new Error('Unexpected cookie read'); }}};
+    const scope = vm.createContext({chrome,URL,URLSearchParams,AbortController,AbortSignal,TextEncoder,Date,
+        setTimeout:fn=>setImmediate(fn),clearTimeout,importScripts(){},
+        fetch:async (url,options)=>{
+            if (url === 'https://savedtrail.com/library/capture/reddit') {
+                assert.equal(options.redirect,'manual');
+                assert.equal(options.headers['content-type'],'application/json');
+                const {items} = JSON.parse(options.body);
+                if (write) await write(items);
+                batches.push(items);
+                return Response.json({saved:items.length,added:items.length,skipped:0});
+            }
+            const api = new URL(url);
+            assert.equal(api.origin,'https://www.reddit.com');
+            assert.equal(options.credentials,'include');
+            assert.equal(options.redirect,'error');
+            assert.equal(options.method,undefined);
+            if (api.pathname === '/api/me.json') {
+                requested.push('me');
+                return Response.json(me ?? {});
+            }
+            assert.equal(api.pathname,'/user/ann/saved.json');
+            assert.equal(api.searchParams.get('limit'),'100');
+            assert.equal(api.searchParams.get('raw_json'),'1');
+            requested.push(api.searchParams.get('after'));
+            const page = pages.shift();
+            if (!page) throw new Error('Unexpected request');
+            return page instanceof Response ? page : Response.json(page);
+        }});
+    for (const script of ['worker','model','x-bookmarks','reddit-saved','background']) {
+        vm.runInContext(fs.readFileSync(require.resolve('../../extension/'+script+'.js'),'utf8'),scope);
+    }
+    const command=bookmarks=>new Promise(resolve=>listener({bookmarks},{url:runtime.getURL('review.html')},resolve));
+    const done=()=>vm.runInContext('running?.done',scope);
+    return {command,done,alarm:()=>alarm({name:'savedtrail-bookmark-import'}),session,local,requested,batches,released,alarms};
+}
+const startReddit = {action:'start',tabId:1,grant:redditGrant,source:'reddit',user:'ann'};
+
+test('the service worker imports Reddit saved items across pages in listing order without reading a tab or cookie',async()=>{
+    const posts = Array.from({length:130},(_,i)=>redditPost('p'+i));
+    const w=redditWorker({pages:[listing(posts.slice(0,100),'t3_p99'),listing([...posts.slice(99),redditComment('k1')])]});
+    assert.equal((await w.command(startReddit)).ok,true);
+    await w.done();
+    assert.deepEqual(w.requested,[null,'t3_p99']);
+    assert.deepEqual(w.batches.map(batch=>batch.length),[50,50,31]);
+    const sent = w.batches.flat();
+    assert.equal(sent[0].id,'t3_p0');
+    assert.equal(sent[130].id,'t1_k1');
+    assert.deepEqual(Object.keys(sent[0]).sort(),['author','content','id','published_at','saved_at','subreddit','title','url']);
+    // Newest saves come first and keep that order in Library.
+    const times = sent.map(item=>Date.parse(item.saved_at));
+    assert.ok(times.every((time,i)=>i === 0 || time === times[i-1]-1));
+    assert.ok(times[0] <= Date.now());
+    assert.deepEqual(w.session.importStatus,{phase:'complete',message:'',confirmed:131,dated:0,pages:2,source:'reddit'});
+    assert.equal(w.session.bookmarkJob,undefined);
+    assert.deepEqual(w.released,[redditGrant]);
+    assert.equal(w.alarms.size,0);
+});
+
+test('a Reddit import resumes after a failed write, skips confirmed items and survives worker suspension',async()=>{
+    const posts = Array.from({length:60},(_,i)=>redditPost('p'+i));
+    let fail = true;
+    const first=redditWorker({pages:[listing(posts,'t3_p59')],write:async items=>{
+        if (items[0].id === 't3_p50' && fail) throw new Error('offline');
+    }});
+    await first.command(startReddit);
+    await first.done();
+    assert.equal(first.session.importStatus.phase,'failed');
+    assert.equal(first.session.importStatus.confirmed,50);
+    assert.equal(first.session.importStatus.source,'reddit');
+    assert.deepEqual(first.released,[redditGrant]);
+    fail = false;
+    // A new worker has only session storage, not the Reddit tab.
+    const second=redditWorker({session:first.session,pages:[listing(posts,'t3_p59'),listing([redditPost('p60')])]});
+    assert.equal((await second.command({action:'resume',grant:redditGrant})).ok,true);
+    await second.done();
+    assert.deepEqual(second.batches.map(batch=>batch.map(item=>item.id)),
+        [posts.slice(50).map(post=>'t3_'+post.data.id),['t3_p60']]);
+    assert.equal(second.session.importStatus.phase,'complete');
+    assert.equal(second.session.importStatus.confirmed,61);
+
+    const suspended=redditWorker({session:{bookmarkJob:{source:'reddit',user:'ann',started:Date.now(),cursor:'t3_p59',
+        cursors:['t3_p59'],ids:['t3_p0'],dated:0,pages:1},importStatus:{phase:'running'}},pages:[listing([redditPost('p61')])]});
+    await suspended.alarm();
+    await suspended.done();
+    assert.deepEqual(suspended.requested,['t3_p59']);
+    assert.equal(suspended.session.importStatus.confirmed,2);
+});
+
+test('Reddit sign-in problems, rate limits and repeated pages stop without finishing',async()=>{
+    for (const [page,message] of [
+        [new Response('',{status:403}),/Reddit sign-in/],
+        [new Response('',{status:429}),/rate limit/],
+        [Response.json({error:404}),/incomplete saved page/],
+    ]) {
+        const w=redditWorker({pages:[page]});
+        await w.command(startReddit);
+        await w.done();
+        assert.equal(w.session.importStatus.phase,'failed');
+        assert.match(w.session.importStatus.message,message);
+        assert.equal(w.batches.length,0);
+    }
+    const loop=redditWorker({pages:[listing([redditPost('a')],'t3_a'),listing([redditPost('b')],'t3_a')]});
+    await loop.command(startReddit);
+    await loop.done();
+    assert.match(loop.session.importStatus.message,/repeated a page/);
+    // Without a name in the address, ask Reddit who is signed in.
+    const anonymous=redditWorker({me:{}});
+    await anonymous.command({...startReddit,user:'me'});
+    await anonymous.done();
+    assert.deepEqual(anonymous.requested,['me']);
+    assert.deepEqual(anonymous.session.importStatus,
+        {phase:'error',message:'Sign in to Reddit, then start the import.',confirmed:0,dated:0,pages:0,source:'reddit'});
+    const named=redditWorker({me:{data:{name:'ann'}},pages:[listing([])]});
+    await named.command({...startReddit,user:undefined});
+    await named.done();
+    assert.deepEqual(named.requested,['me',null]);
+    assert.equal(named.session.importStatus.phase,'complete');
+});
+
+test('the popup on the Reddit Saved page asks only for reddit.com and ignores an earlier X result',async()=>{
+    const buttons = [], messages = [], requests = [];
+    const element = () => ({append(){},setAttribute(){},replaceChildren(){buttons.length=0;},style:{}});
+    const main=element(), footer=element();
+    const info = [];
+    const document={querySelector:name=>name==='main'?main:footer,
+        createElement(tag){
+            const node=element();
+            if (tag==='button') buttons.push(node);
+            if (tag==='p') info.push(node);
+            return node;
+        }};
+    const manifest=require('../../extension/manifest.json');
+    const chrome={
+        tabs:{query:async()=>[{id:7,url:savedUrl}]},
+        action:{getBadgeText:async()=>'',setBadgeText:async()=>{}},
+        runtime:{getManifest:()=>manifest,sendMessage:async msg=>{messages.push(msg);return {ok:true};}},
+        permissions:{getAll:async()=>({origins:[],permissions:[]}),request:async value=>{requests.push(value);return true;}},
+        storage:{session:{get:async()=>({importStatus:{phase:'complete',confirmed:9,dated:9,message:''}})},
+            onChanged:{addListener(){}}}
+    };
+    const context=vm.createContext({chrome,document,redditSaved,capture:async()=>[]});
+    await vm.runInContext(fs.readFileSync(require.resolve('../../extension/review.js'),'utf8'),context);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(info[0].textContent,/Reddit saved posts and comments/);
+    assert.match(footer.textContent,/never reads Reddit cookies/);
+    assert.deepEqual(buttons.map(b=>b.textContent),['Start background import']);
+    await buttons[0].onclick();
+    assert.deepEqual(JSON.parse(JSON.stringify(requests)),[{permissions:[],origins:['https://www.reddit.com/*']}]);
+    assert.deepEqual(JSON.parse(JSON.stringify(messages[0].bookmarks)),
+        {action:'start',tabId:7,grant:{origins:['https://www.reddit.com/*'],permissions:[]},source:'reddit',user:'ann'});
 });

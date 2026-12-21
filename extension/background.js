@@ -1,5 +1,6 @@
-// One service-worker job per browser session. Only committed IDs, cursors,
-// public asset URLs and counters survive suspension. No posts or cookies.
+// One service-worker job per browser session, for X bookmarks or Reddit
+// saved items. Only committed IDs, cursors, public asset URLs and counters
+// survive suspension. No posts or cookies.
 const importAlarm = 'savedtrail-bookmark-import';
 let running;
 let starting = false;
@@ -47,6 +48,7 @@ async function releaseAccess() {
 
 async function publish(job, phase, message = '') {
     const importStatus = {phase,message,confirmed:job.ids.length,dated:job.dated,pages:job.pages};
+    if (job.source) importStatus.source = job.source;
     await chrome.storage.session.set({importStatus});
     const label = {running:'…',paused:'Ⅱ',failed:'!',error:'!',complete:'✓'}[phase] || '';
     await chrome.action.setBadgeText({text:label});
@@ -90,16 +92,19 @@ async function runPages(job, signal) {
 async function runImport(control, start) {
     let job, failure;
     try {
-        if (start) {
+        if (start?.source === 'reddit') {
+            const user = await redditUser(start.user,control.signal);
+            job = {source:'reddit',user,started:Date.now(),cursor:null,cursors:[],ids:[],dated:0,pages:0};
+        } else if (start) {
             const metadata = await sourceMetadata(start.tabId);
             job = {...metadata,cursor:null,cursors:[],ids:[],dated:0,pages:0};
         } else {
             job = (await chrome.storage.session.get('bookmarkJob')).bookmarkJob;
-            if (!job) throw new Error('Open X Bookmarks and start a new import.');
+            if (!job) throw new Error('Open your bookmarks and start a new import.');
         }
         await chrome.alarms.create(importAlarm,{periodInMinutes:1});
         await checkpoint(job);
-        if (!control.signal.aborted) await runPages(job,control.signal);
+        if (!control.signal.aborted) await (job.source === 'reddit' ? runSavedPages : runPages)(job,control.signal);
     } catch (error) {
         if (!control.signal.aborted) failure = error.message;
     } finally {
@@ -114,7 +119,7 @@ async function runImport(control, start) {
     } else {
         await chrome.storage.session.remove('bookmarkJob');
     }
-    await publish(job || {ids:[],dated:0,pages:0},phase,failure);
+    await publish(job || {source:start?.source,ids:[],dated:0,pages:0},phase,failure);
 }
 
 // Claim the run synchronously, including while loading its checkpoint.
@@ -123,7 +128,7 @@ function launch(start) {
     running = {control,done:runImport(control,start).finally(()=>{running = null;})};
 }
 
-async function importCommand({action,tabId,grant}) {
+async function importCommand({action,tabId,grant,source,user}) {
     if (action === 'pause' || action === 'stop') {
         if (running) {
             running.control.abort(action === 'pause' ? 'paused' : 'stopped');
@@ -145,7 +150,7 @@ async function importCommand({action,tabId,grant}) {
     starting = true;
     try {
         await chrome.storage.local.set({importGrant:grant});
-        launch(action === 'start' ? {tabId} : null);
+        launch(action === 'start' ? {tabId,source,user} : null);
         return {ok:true};
     } finally {
         starting = false;

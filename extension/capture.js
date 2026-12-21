@@ -12,6 +12,8 @@ async function capture(tab) {
     }
     const page = prepare({...result, context:typeof result.highlighted === 'string' ? result.highlighted : ''});
     const link = new URL(page.url);
+    // The Saved listing is a place to import from, not a page to bookmark.
+    if (redditSaved(page.url)) return [];
     const onX = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(link.host);
     const history = onX && /^\/i\/history(?:\/|$)/.test(link.pathname);
     if (history && result.historyTab === 'likes') {

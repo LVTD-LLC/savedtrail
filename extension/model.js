@@ -30,6 +30,14 @@ function redactLinks(value) {
         URL.canParse(raw) && privateLink(new URL(raw)) ? '[private link]' : raw);
 }
 
+// The signed-in user's own Saved page, on any of Reddit's web fronts.
+function redditSaved(raw) {
+    if (!URL.canParse(raw)) return null;
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || !/^(?:www|old|new|sh)\.reddit\.com$/.test(url.host)) return null;
+    return url.pathname.match(/^\/u(?:ser)?\/([\w-]{1,20})\/saved\/?$/)?.[1] ?? null;
+}
+
 function prepare({url, title, context}) {
     const link = new URL(url);
     if (!/^https?:$/.test(link.protocol) || link.username || link.password || link.href.length > 1800) {
@@ -95,4 +103,4 @@ function selectedHistoryTab(root = document) {
     return bookmarks ? 'bookmarks' : null;
 }
 
-if (typeof module !== 'undefined') module.exports = {prepare, preparePost, postLink, selectedHistoryTab, readPost};
+if (typeof module !== 'undefined') module.exports = {prepare, preparePost, postLink, redactLinks, redditSaved, selectedHistoryTab, readPost};

@@ -71,11 +71,31 @@ function editor({content, ...item}, saved) {
     };
 }
 
+// What the popup says for each background import. X needs its anti-CSRF
+// cookie and public web files; Reddit only needs the signed-in listing.
+const redditAccess = 'https://www.reddit.com/*';
+const imports = {
+    x:{labels:{running:'Importing X bookmarks',complete:'Links saved. Check your library for post text'},
+        intro:'Save all X bookmark links and dates. SavedTrail sends post IDs to FxTwitter to fetch public content in the background.',
+        closing:'You can close X and this popup. Keep Chrome open.',
+        reopen:'Open X History → Bookmarks to start another import.',
+        permission:'Allow temporary access to X, its public web files and cookies. SavedTrail reads only X’s anti-CSRF cookie.'},
+    reddit:{labels:{running:'Importing Reddit saved items',complete:'Saved posts and comments imported'},
+        intro:'Save your Reddit saved posts and comments with their text. Reddit lists only your most recent saves, about 1,000.',
+        closing:'You can close Reddit and this popup. Keep Chrome open.',
+        reopen:'Open your Reddit Saved page to start another import.',
+        permission:'Allow temporary access to reddit.com. Chrome supplies your Reddit sign-in. SavedTrail never reads Reddit cookies.'}
+};
+
 async function importPanel(tab, initial) {
     const manifest = chrome.runtime.getManifest();
-    const access = {permissions:['cookies'],origins:manifest.optional_host_permissions};
+    const access = {
+        x:{permissions:['cookies'],origins:manifest.optional_host_permissions.filter(origin=>origin !== redditAccess)},
+        reddit:{permissions:[],origins:[redditAccess]}
+    };
     const panel = document.createElement('section');
-    const history = /^https:\/\/x\.com\/i\/(history|bookmarks)\/?([?#]|$)/.test(tab.url || '');
+    const redditUser = redditSaved(tab.url || '');
+    const history = redditUser !== null || /^https:\/\/x\.com\/i\/(history|bookmarks)\/?([?#]|$)/.test(tab.url || '');
     const info = document.createElement('p');
     info.setAttribute('role','status');
     const controls = document.createElement('div');
@@ -84,24 +104,26 @@ async function importPanel(tab, initial) {
     let version = 0;
     async function render(state) {
         const revision = ++version;
+        const running = state?.phase === 'running';
+        const resumable = state?.phase === 'paused' || state?.phase === 'failed';
+        // An unfinished import keeps its own source. Otherwise this tab decides,
+        // and the result of another source's earlier import is not its status.
+        const here = redditUser !== null ? 'reddit' : 'x';
+        const source = running || resumable || !history ? state?.source || 'x' : here;
+        if (state && (state.source || 'x') !== source) state = undefined;
         const phase = state?.phase;
-        const running = phase === 'running';
-        const resumable = phase === 'paused' || phase === 'failed';
-        const labels = {running:'Importing X bookmarks',paused:'Paused',failed:'Import interrupted',
-            complete:'Links saved. Check your library for post text',stopped:'Import stopped',error:'Unable to start'};
-        info.textContent = state ? labels[phase] + ' · ' + state.confirmed + ' confirmed · ' +
-            state.dated + ' save dates found. ' + state.message :
-            'Save all X bookmark links and dates. SavedTrail sends post IDs to FxTwitter to fetch public content in the background.';
+        const text = imports[source];
+        const labels = {paused:'Paused',failed:'Import interrupted',stopped:'Import stopped',error:'Unable to start',...text.labels};
+        info.textContent = !state ? text.intro : labels[phase] + ' · ' + state.confirmed +
+            (source === 'x' ? ' confirmed · ' + state.dated + ' save dates found. ' : ' saved. ') + state.message;
         footer.className = state?.message ? 'error' : '';
-        footer.textContent = running ? 'You can close X and this popup. Keep Chrome open.' :
-            !resumable && !history && state ? 'Open X History → Bookmarks to start another import.' :
-            'Allow temporary access to X, its public web files and cookies. SavedTrail reads only X’s anti-CSRF cookie.';
+        footer.textContent = running ? text.closing : !resumable && !history && state ? text.reopen : text.permission;
         controls.replaceChildren();
         const allowed = await chrome.permissions.getAll();
         if (revision !== version) return;
         const grant = {
-            origins:access.origins.filter(origin=>!allowed.origins.includes(origin)),
-            permissions:access.permissions.filter(name=>!allowed.permissions.includes(name))
+            origins:access[source].origins.filter(origin=>!allowed.origins.includes(origin)),
+            permissions:access[source].permissions.filter(name=>!allowed.permissions.includes(name))
         };
         function button(label, action) {
             const button = document.createElement('button');
@@ -110,10 +132,11 @@ async function importPanel(tab, initial) {
                 button.disabled = true;
                 try {
                     const needsAccess = action === 'start' || action === 'resume';
-                    if (needsAccess && !await chrome.permissions.request(access)) {
+                    if (needsAccess && !await chrome.permissions.request(access[source])) {
                         throw new Error('Allow temporary access to start the import.');
                     }
-                    const result = await chrome.runtime.sendMessage({bookmarks:{action,tabId:tab.id,grant}});
+                    const origin = action === 'start' && source === 'reddit' ? {source,user:redditUser} : {};
+                    const result = await chrome.runtime.sendMessage({bookmarks:{action,tabId:tab.id,grant,...origin}});
                     if (!result?.ok) throw new Error(result?.error || 'Could not change the import.');
                 } catch (error) {
                     footer.textContent = error.message;

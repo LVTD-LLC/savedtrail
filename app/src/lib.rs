@@ -57,6 +57,8 @@ pub mod og;
 pub mod passkeys;
 #[cfg(feature = "auth")]
 pub mod raindrop;
+#[cfg(feature = "auth")]
+pub mod reddit;
 pub mod routes;
 #[cfg(feature = "auth")]
 pub mod settings;
