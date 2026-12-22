@@ -1,14 +1,10 @@
-+++
-title = "PostHog"
-slug = "posthog"
-description = "Choose web analytics, product events, errors, logs, and request traces."
-section = "features"
-order = 4
-+++
+# PostHog
+
+Choose web analytics, product events, errors, logs, and request traces.
 
 ## Enable PostHog
 
-PostHog is optional. Your project's selected capabilities are in the default feature list in `app/Cargo.toml`. Add or remove the four features below to change what is collected, then rebuild. PostHog works independently of [Sentry](/docs/sentry).
+PostHog is optional. Your project's selected capabilities are in the default feature list in `app/Cargo.toml`. Add or remove the four features below to change what is collected, then rebuild. PostHog works independently of [Sentry](sentry.md).
 
 Configuration examples below use placeholders; provide your own ingestion token to activate collection.
 

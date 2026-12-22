@@ -1,10 +1,6 @@
-+++
-title = "Email verification"
-slug = "email-verification"
-description = "Codes go to your log locally and through Mailgun in production."
-section = "features"
-order = 5
-+++
+# Email verification
+
+Codes go to your log locally and through Mailgun in production.
 
 ## Sign up locally
 

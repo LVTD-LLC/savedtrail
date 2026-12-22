@@ -1,10 +1,6 @@
-+++
-title = "Passkeys"
-slug = "passkeys"
-description = "Let verified users sign in with Face ID, Touch ID, Windows Hello or a security key."
-section = "features"
-order = 6
-+++
+# Passkeys
+
+Let verified users sign in with Face ID, Touch ID, Windows Hello or a security key.
 
 ## What users get
 

@@ -1,14 +1,10 @@
-+++
-title = "Sentry"
-slug = "sentry"
-description = "Monitor errors and performance with your own Sentry project."
-section = "features"
-order = 3
-+++
+# Sentry
+
+Monitor errors and performance with your own Sentry project.
 
 ## Enable Sentry
 
-Sentry is optional. Your project's selected capabilities are in the default feature list in `app/Cargo.toml`, independently of [PostHog](/docs/posthog). Add or remove the five features below to change what is collected, then rebuild.
+Sentry is optional. Your project's selected capabilities are in the default feature list in `app/Cargo.toml`, independently of [PostHog](posthog.md). Add or remove the five features below to change what is collected, then rebuild.
 
 ## Choose capabilities
 

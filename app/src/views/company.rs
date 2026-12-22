@@ -1,7 +1,8 @@
 //! About and Contact. Search engines and AI assistants read these pages to check that a
 //! real business stands behind the product before recommending it, so replace every
 //! bracketed placeholder with concrete, true details before launch. Sections about
-//! accounts and payments appear only when their Cargo feature is enabled.
+//! accounts appear only when their Cargo feature is enabled. Production has no paid plans yet,
+//! so neither page mentions pricing or billing; add that copy when plans launch.
 
 use super::SITE_NAME;
 use super::legal::{COMPANY, CONTACT_EMAIL};
@@ -19,7 +20,7 @@ pub const PAGES: &[(&str, &str, &str)] = &[
     (
         "/contact",
         "Contact",
-        "Contact us by email for questions, account help, billing, privacy requests, security reports and partnerships.",
+        "Contact us by email for questions, account help, privacy requests, security reports and partnerships.",
     ),
 ];
 pub const PATHS: [&str; 2] = [PAGES[0].0, PAGES[1].0];
@@ -40,9 +41,6 @@ pub fn about() -> Markup {
                 p { "You remember saving a link, but not whether you starred a repo or bookmarked a page. SavedTrail lets you search both at once." }
                 h2 { "How we work" }
                 ul {
-                    @if cfg!(feature = "stripe") {
-                        li { "Clear pricing: cancel any time from the billing page, and email us about refunds." }
-                    }
                     @if cfg!(feature = "auth") {
                         li { "Your account is yours: change your details or delete your account from settings whenever you like." }
                     }
@@ -75,13 +73,6 @@ pub fn contact() -> Markup {
                             strong { "Account help. " }
                             "Trouble signing in, verifying your email or using a feature. Write from the address on your "
                             "account so we can find it quickly."
-                        }
-                    }
-                    @if cfg!(feature = "stripe") {
-                        li {
-                            strong { "Billing and refunds. " }
-                            "Questions about a charge, an invoice or a refund. You can manage or cancel your plan yourself "
-                            "from the billing page."
                         }
                     }
                     li {

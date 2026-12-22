@@ -1,10 +1,6 @@
-+++
-title = "Vector search with Qdrant"
-slug = "qdrant"
-description = "Store embeddings in Qdrant and search them per user, with your own embedding model."
-section = "features"
-order = 55
-+++
+# Vector search with Qdrant
+
+Store embeddings in Qdrant and search them per user, with your own embedding model.
 
 ## What is included
 
@@ -85,7 +81,7 @@ Each `Hit` has the point `id`, a `score` (higher is closer for cosine and dot di
 
 Reusing the Postgres row id as the point id, as above, makes updates and deletions one call: `vectors.delete(user.id, &[note_id])` when the note is deleted, `upsert` again when it changes. `search_filtered` adds Qdrant `must` conditions on the payload (for example `{"key": "kind", "match": {"value": "note"}}`) without ever widening the owner scope; `Client::owner_condition` gives you that condition for custom requests of your own.
 
-Indexing from a request handler is fine for one document. For bulk imports or slow embedding models, enqueue a [background job](/docs/background-jobs) that embeds and upserts, so the user is not waiting on the model.
+Indexing from a request handler is fine for one document. For bulk imports or slow embedding models, enqueue a [background job](background-jobs.md) that embeds and upserts, so the user is not waiting on the model.
 
 ## Privacy and deletion
 

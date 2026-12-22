@@ -17,7 +17,8 @@ done once at startup or at build time. No JavaScript build step.
 ```
 app/                 The product. Edit freely.
   build.rs             rebuild when Markdown content changes
-  content/blog/        Markdown posts with TOML front matter
+  content/blog/        public Markdown posts with TOML front matter
+  content/docs/        public guides for SavedTrail users; code guides go in docs/operating/
   src/blog.rs          optional blog parsing, validation, startup rendering, RSS
   src/main.rs          CLI: serve (default) | migrate | admin grant/revoke
   src/lib.rs           AppState, build()
@@ -212,8 +213,10 @@ For blog changes, run clippy, tests, and offline checks with
 section, order, and optional draft metadata. The published `welcome` page is
 required and renders at `/docs`; `/docs/welcome` redirects there. Group guides
 into Getting started, Features, Deployment, and Developer tools. Empty sections
-are hidden. Common setup guides remain available for disabled capabilities,
-and the CapRover guide must explain that its workflow is optional. `app/src/docs.rs` validates and renders
+are hidden. Everything in this folder is public and indexed, so it is only for
+people who use SavedTrail. Setup and maintenance guides for the code live in
+`docs/operating/` and are never served; a test in `app/src/docs.rs` keeps them
+out. `app/src/docs.rs` validates and renders
 content at startup; `app/src/views/docs.rs` renders the index and sidebar.
 `/llms.txt` (`Docs::llms_txt`) is a navigation index under 30,000 characters,
 with links to published guides and `/llms-full.txt` (`Docs::llms_full_txt`),
@@ -276,7 +279,7 @@ payloads as well as errors/logs/traces/metrics, isolation and request privacy.
 `app/src/billing.rs` owns Config, the optional Stripe client, checked billing SQL,
 hosted Checkout, portal sessions, signature verification and webhook fulfillment.
 The `stripe` feature is off in this source workspace. Credentials are runtime-only;
-see `.env.example` and `app/content/docs/stripe.md`. No browser SDK is needed.
+see `.env.example` and `docs/operating/stripe.md`. No browser SDK is needed.
 `migrations/0003_billing.sql` adds isolated billing tables even in disabled builds.
 
 Browser billing routes require CurrentUser and the origin guard. Only the signed
@@ -447,7 +450,7 @@ Set each provider's `{ID}_CLIENT_ID` and `{ID}_CLIENT_SECRET` together or leave
 both blank: blank hides its button (routes answer with an `unavailable` notice),
 partial configuration fails startup, and `SITE_URL` must be HTTPS or localhost.
 Register exactly `SITE_URL/auth/{id}/callback`. The guides are
-`app/content/docs/google-sign-in.md` and `app/content/docs/github-sign-in.md`.
+`docs/operating/google-sign-in.md` and `docs/operating/github-sign-in.md`.
 
 Rules: no provider tokens are stored. Flows are browser-bound, single-use,
 ten-minute rows holding hashes of the state and browser tokens plus the nonce
@@ -505,7 +508,7 @@ workspaces when the auth crate's SQL changes.
 
 `crates/core/src/jobs/` owns the durable queue; `app/src/jobs.rs` owns this
 app's job kinds and `jobs::registry()`. Migration `0010_jobs.sql` creates the
-`jobs` table. The user guide is `app/content/docs/background-jobs.md`.
+`jobs` table. The user guide is `docs/operating/background-jobs.md`.
 
 Choosing where work runs:
 
@@ -652,7 +655,7 @@ form body limit in its own nested router with the same-origin guard and a
 form actions, success redirects to `/settings?saved=avatar`. The shared auth
 `User` carries `avatar_key` from the session lookup, so the navbar shows it
 without a query. Account deletion discards the object after the transaction
-commits. The guide is `app/content/docs/file-storage.md`. Run the done
+commits. The guide is `docs/operating/file-storage.md`. Run the done
 checks with default features, `--no-default-features`,
 `--no-default-features --features storage` and `--all-features`.
 

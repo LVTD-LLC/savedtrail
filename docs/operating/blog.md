@@ -1,10 +1,6 @@
-+++
-title = "Blog"
-slug = "blog"
-description = "Publish Markdown articles with an RSS feed built into your app."
-section = "features"
-order = 1
-+++
+# Blog
+
+Publish Markdown articles with an RSS feed built into your app.
 
 ## Enable Blog
 
@@ -14,7 +10,7 @@ Your project's default features are in `app/Cargo.toml`. Add `"blog"` to enable 
 
 ## Write a post
 
-Replace the sample in `app/content/blog/`, or add a Markdown file:
+Add a Markdown file to `app/content/blog/`:
 
 ```toml
 +++

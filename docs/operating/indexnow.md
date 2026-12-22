@@ -1,11 +1,6 @@
-+++
-title = "Automatic IndexNow"
-slug = "indexnow"
-description = "Notify participating search engines about published public page changes automatically."
-section = "features"
-order = 60
-+++
+# Automatic IndexNow
 
+Notify participating search engines about published public page changes automatically.
 
 ## Setup
 

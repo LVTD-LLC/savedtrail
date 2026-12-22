@@ -206,8 +206,13 @@ mod tests {
     fn embedded_docs_are_valid() {
         let docs = Docs::load().unwrap();
         assert_eq!(docs.welcome.path, "/docs");
-        for slug in ["blog", "writing-docs", "sentry", "posthog", "docker", "caprover"] {
-            assert!(docs.pages.iter().any(|page| page.slug == slug), "missing option guide: {slug}");
+        for slug in ["getting-started", "api", "mcp"] {
+            assert!(docs.pages.iter().any(|page| page.slug == slug), "missing guide: {slug}");
+        }
+        // docs/operating holds guides for the code. None of them may be published here.
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/operating")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(Content::get(&name).is_none(), "{name} describes the code, not the product");
         }
         let paths: HashSet<_> = docs.pages.iter().map(|page| page.path.as_str()).chain(["/docs"]).collect();
         for name in Content::iter() {

@@ -1,16 +1,12 @@
-+++
-title = "Docker hosting"
-slug = "docker"
-description = "Deploy the included container with your own hosting setup."
-section = "deployment"
-order = 1
-+++
+# Docker hosting
+
+Deploy the included container with your own hosting setup.
 
 ## Deploy the container
 
 The included `Dockerfile` builds this app as one server binary in a container. Use it with a host that can run Docker images and connect to Postgres.
 
-If your project includes `.github/workflows/deploy.yml` for CapRover, follow the [CapRover guide](/docs/caprover) for that pipeline.
+If your project includes `.github/workflows/deploy.yml` for CapRover, follow the [CapRover guide](caprover.md) for that pipeline.
 
 ## Configure the app
 
@@ -32,4 +28,4 @@ Use `/healthz` for a health check. To identify a deployment, pass your commit SH
 
 ## Optional: a separate worker container
 
-The image runs [background jobs](/docs/background-jobs) inside the web process by default. To isolate them, run a second container from the same image with `JOBS_WORKER=only` (or the `worker` command) and the same environment, and set `JOBS_WORKER=false` on the web container. The worker container still answers `/healthz`, so the image's health check applies to both. Give the container at least `JOBS_SHUTDOWN_SECONDS` of stop grace so running jobs can finish.
+The image runs [background jobs](background-jobs.md) inside the web process by default. To isolate them, run a second container from the same image with `JOBS_WORKER=only` (or the `worker` command) and the same environment, and set `JOBS_WORKER=false` on the web container. The worker container still answers `/healthz`, so the image's health check applies to both. Give the container at least `JOBS_SHUTDOWN_SECONDS` of stop grace so running jobs can finish.

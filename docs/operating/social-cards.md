@@ -1,10 +1,6 @@
-+++
-title = "Social cards"
-slug = "social-cards"
-description = "Control how links to your site look when shared on X, LinkedIn, Slack and other apps."
-section = "features"
-order = 8
-+++
+# Social cards
+
+Control how links to your site look when shared on X, LinkedIn, Slack and other apps.
 
 ## What ships
 

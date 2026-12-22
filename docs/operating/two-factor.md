@@ -1,10 +1,6 @@
-+++
-title = "Two-factor authentication"
-slug = "two-factor"
-description = "Let users add an authenticator app as a second step when signing in with a password."
-section = "features"
-order = 7
-+++
+# Two-factor authentication
+
+Let users add an authenticator app as a second step when signing in with a password.
 
 ## What users get
 
