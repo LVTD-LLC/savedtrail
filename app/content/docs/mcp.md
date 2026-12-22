@@ -26,6 +26,8 @@ All words must appear somewhere in the title, URL, source, save or publication d
 
 Each match includes the title, original URL, source, author, description, combined `tags`, personal `context`, a preview of imported `content`, and save, publication and update times. The `origins` list gives each import’s source and save time, plus any GitHub website, language and license. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
 
+For GitHub's own filters, see [how to search your GitHub stars](/blog/search-github-stars).
+
 ## Access and privacy
 
 Both tools are read-only. The agent can search all your imported bookmarks and use `get_account` to read your account details. It cannot change bookmarks or read your Raindrop credentials. Only connect agents you trust. Revoke a connection in [Connected apps](/settings#connected-apps) or revoke the corresponding API key.
