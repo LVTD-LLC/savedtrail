@@ -12,7 +12,7 @@ default-run = "savedtrail"
 workspace = true
 
 [features]
-default = ["auth", "google", "github", "blog", "docs", "stripe", "api", "mcp", "storage", "qdrant", "sentry-errors", "sentry-traces", "sentry-logs", "sentry-metrics", "sentry-replay", "posthog-web", "posthog-product", "posthog-logs", "posthog-traces"]
+default = ["auth", "google", "github", "blog", "docs", "stripe", "api", "mcp", "storage", "qdrant", "posthog-web", "sentry-errors"]
 # Accounts: email-code sign-up, sign-in, passkeys, two-factor, settings, the dashboard
 # and the admin panel. Off means a public site with no accounts; the features below
 # that act on behalf of a user turn it on.

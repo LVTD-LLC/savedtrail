@@ -1,5 +1,7 @@
 # Changelog
 
+- Enable production PostHog pageviews on public pages and Sentry error reporting via deployment secrets, without session replay, logs or tracing.
+
 - Reddit imports now include the top comments and replies under each saved post, with authors and scores, so discussions are searchable. Run the import again to add them to posts you already imported.
 
 - Import Reddit saved posts and comments from the Chrome extension: open your Saved page, start a background import and close the tab. Text, author, date and community (as an `r/…` tag) are searchable. Filter with `source=reddit` in Library, REST and MCP.
