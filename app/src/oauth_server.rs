@@ -117,7 +117,7 @@ pub async fn authorize_decision(
     let allowed = pairs.iter().any(|(name, value)| name == "decision" && value == "allow");
     let url = if allowed {
         let url = authorization.code_url(&state.pool, &state.oauth_server, user.id).await?;
-        #[cfg(feature = "posthog")]
+        #[cfg(feature = "posthog-product")]
         state.track(&user, "oauth app connected", serde_json::json!({ "client_name": authorization.client.name }));
         url
     } else {

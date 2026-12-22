@@ -36,11 +36,14 @@ proxy:
 
 env:
   clear:
+    SENTRY_ENVIRONMENT: production
     SITE_URL: https://savedtrail.com
     MAIL_FROM: SavedTrail <rasul@savedtrail.com>
     MAILGUN_DOMAIN: mg.savedtrail.com
   secret:
     - DATABASE_URL
+    - POSTHOG_PROJECT_TOKEN
+    - SENTRY_DSN
     - EMAIL_VERIFICATION_KEY
     - MAILGUN_SENDING_KEY
     - RAINDROP_CLIENT_ID
