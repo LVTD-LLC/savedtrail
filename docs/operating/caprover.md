@@ -1,14 +1,10 @@
-+++
-title = "CapRover"
-slug = "caprover"
-description = "Deploy from GitHub with the generated CapRover workflow."
-section = "deployment"
-order = 2
-+++
+# CapRover
+
+Deploy from GitHub with the generated CapRover workflow.
 
 ## Use the CapRover workflow
 
-This guide applies if your project includes the CapRover workflow at `.github/workflows/deploy.yml`. Check that file before configuring deployment. If it is absent, follow [Docker hosting](/docs/docker) and connect the image to your own deployment pipeline.
+This guide applies if your project includes the CapRover workflow at `.github/workflows/deploy.yml`. Check that file before configuring deployment. If it is absent, follow [Docker hosting](docker.md) and connect the image to your own deployment pipeline.
 
 The included workflow targets the CapRover app `savedtrail`. It builds a Docker image, publishes it to GitHub Container Registry, and deploys on pushes to `main`. Run the checks in `AGENTS.md` before pushing: the deployment workflow does not run tests.
 
@@ -18,11 +14,11 @@ The included workflow targets the CapRover app `savedtrail`. It builds a Docker 
 2. Add your domain, enable HTTPS, and force HTTPS.
 3. Add the GitHub repository secrets `CAPROVER_SERVER` (your captain URL) and `APP_TOKEN` (the app token).
 4. Give CapRover pull access to GitHub Container Registry if your image package is private.
-5. Configure `DATABASE_URL` and `SITE_URL` in the app's runtime environment. Set `SITE_URL` to your public HTTPS origin. Add your [Sentry](/docs/sentry) or [PostHog](/docs/posthog) configuration if enabled.
+5. Configure `DATABASE_URL` and `SITE_URL` in the app's runtime environment. Set `SITE_URL` to your public HTTPS origin. Add your [Sentry](sentry.md) or [PostHog](posthog.md) configuration if enabled.
 
 ## Run background jobs in their own app
 
-By default the single app runs [background jobs](/docs/background-jobs)
+By default the single app runs [background jobs](background-jobs.md)
 inside the web process, which is fine for most products. The workflow can
 also deploy the same image to a second CapRover app that only runs jobs,
 so heavy or crash-prone work never competes with requests and can be scaled

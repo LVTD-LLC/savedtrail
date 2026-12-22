@@ -1,10 +1,6 @@
-+++
-title = "Google sign-in"
-slug = "google-sign-in"
-description = "Let people sign up and sign in with their Google account, and connect Google to an account they already have."
-section = "features"
-order = 8
-+++
+# Google sign-in
+
+Let people sign up and sign in with their Google account, and connect Google to an account they already have.
 
 ## What users get
 
@@ -27,7 +23,7 @@ Accounts created with Google have no password. Instead of a password check,
 sensitive actions (changing the email address, adding a passkey, managing
 two-factor authentication, deleting the account) ask them to **Confirm with
 Google** first; a confirmation on the same browser session lasts five minutes.
-They can connect [GitHub](/docs/github-sign-in) as a second provider and then
+They can connect [GitHub](github-sign-in.md) as a second provider and then
 disconnect either one, but never their last. An enrolled authenticator app still applies: Google sign-in ends on the code
 prompt, never directly in a session. Passkeys keep their existing behaviour.
 

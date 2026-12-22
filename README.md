@@ -140,7 +140,7 @@ Existing users are preserved during upgrades. This flow verifies new signups;
 replacement email addresses in account settings are not yet reverified. The
 verification module belongs to the app; shared auth crates remain independent
 of the mail provider. Integration tests use a local mail server double and need
-no credentials. See [the email verification guide](app/content/docs/email-verification.md).
+no credentials. See [the email verification guide](docs/operating/email-verification.md).
 
 ## Accounts (optional)
 
@@ -166,7 +166,7 @@ email field's autofill on browsers that support it. Nothing to configure: the
 relying party is the host of `SITE_URL`, which must be the exact origin users
 visit. Verification uses `ring` (already present through rustls), supports
 ES256, RS256 and EdDSA, requires user verification, and stores single-use
-challenges in Postgres. See [the passkeys guide](app/content/docs/passkeys.md).
+challenges in Postgres. See [the passkeys guide](docs/operating/passkeys.md).
 
 ## Two-factor authentication
 
@@ -175,7 +175,7 @@ settings: confirm the password, scan the server-rendered QR code, enter one
 code, and save the eight single-use recovery codes shown once. Password
 sign-in then stops at a code prompt (five attempts, ten minutes) before any
 session exists; passkey sign-in is already two factors and skips it. Nothing
-to configure. See [the two-factor guide](app/content/docs/two-factor.md).
+to configure. See [the two-factor guide](docs/operating/two-factor.md).
 
 ## Google sign-in (optional)
 
@@ -190,7 +190,7 @@ Google have no password and confirm sensitive settings with a fresh Google
 round trip instead; an enrolled authenticator app still applies. ID tokens are
 verified with `jsonwebtoken` against Google's cached signing keys; only
 `openid email` is requested and no Google tokens are kept. See
-[the Google sign-in guide](app/content/docs/google-sign-in.md).
+[the Google sign-in guide](docs/operating/google-sign-in.md).
 
 ## GitHub sign-in (optional)
 
@@ -204,7 +204,7 @@ GitHub's numeric user id, so a renamed login or changed email keeps the same
 account. Only `user:email` is requested and the access token is revoked right
 after reading the id and email. Both providers share `app/src/social_login.rs`,
 which is also where you add another one. See
-[the GitHub sign-in guide](app/content/docs/github-sign-in.md).
+[the GitHub sign-in guide](docs/operating/github-sign-in.md).
 
 ## Background jobs
 
@@ -221,7 +221,7 @@ alive with heartbeats, retries failures with exponential backoff up to
 Handlers run at least once, so make them idempotent. `JOBS_WORKER` chooses
 whether a process serves HTTP, runs jobs, or both; `cargo run -- worker`
 runs a worker-only process from the same binary. `cargo run -- jobs stats`
-shows the queue. See [the background jobs guide](app/content/docs/background-jobs.md)
+shows the queue. See [the background jobs guide](docs/operating/background-jobs.md)
 for when to use a job instead of the handler, `blocking::run` or an interval.
 Production runs jobs in the web process (`JOBS_WORKER` defaults to `true`).
 To split them out with Kamal, add a `job` role to `config/deploy.yml` with
@@ -309,7 +309,6 @@ duplicate slugs fail the content tests and app startup when the blog is enabled.
 
 Run the checks in AGENTS.md and preview locally before publishing. Posts are
 embedded in the binary, so every edit requires a rebuild and deployment.
-Replace or remove `welcome.md` before launching your product.
 
 ## Markdown documentation
 
@@ -336,10 +335,10 @@ redirects there. The sidebar groups pages by `section`: `getting-started`,
 `features`, `deployment`, then `developer-tools`. Empty sections are hidden.
 Within each section, pages follow `order` (then slug for ties).
 
-Starter guides cover local setup, Blog, Docs, Sentry, PostHog, Stripe, Qdrant,
-Docker, and CapRover. They remain available when optional capabilities are off, to explain
-how to enable them. The CapRover guide applies only when its workflow is present.
-Replace the starter content with your product documentation before launch.
+Only guides for people who use SavedTrail belong here, because every page is
+public and indexed. Guides for running and changing the code (Sentry, PostHog,
+Stripe, Qdrant, Docker, CapRover, sign-in providers and so on) are in
+[`docs/operating/`](docs/operating) and are never served.
 Set `draft = true` to hide a page. Slugs use lowercase letters and digits
 separated by single hyphens. Missing metadata, invalid slugs, empty bodies,
 and duplicate slugs fail validation. Raw HTML is displayed as text.
@@ -470,7 +469,7 @@ verified lifecycle webhooks, a billing page, and Stripe's customer portal. Confi
 `STRIPE_SUBSCRIPTION_PRICE_ID` / `STRIPE_PAYMENT_PRICE_ID`. No publishable key is needed.
 Blank configuration keeps billing unavailable without preventing local development.
 
-Follow [the billing setup guide](app/content/docs/stripe.md) for restricted-key
+Follow [the billing setup guide](docs/operating/stripe.md) for restricted-key
 permissions, required webhook events, portal setup, sandbox testing, access policy,
 and the manual refund/dispute and reconciliation boundaries. Product routes can use
 `billing::require_access` after `CurrentUser` (or `ApiUser`); authentication stays free.
@@ -492,7 +491,7 @@ client only stores and searches `f32` vectors over Qdrant's REST API with the
 `reqwest` client already in the tree. Blank configuration keeps the app runnable
 with `state.vectors` set to `None`; account deletion queues a `purge_vectors`
 job. `docker compose --profile qdrant up -d` starts a local server. See
-[the Qdrant guide](app/content/docs/qdrant.md).
+[the Qdrant guide](docs/operating/qdrant.md).
 
 ## Setup API (optional)
 
@@ -530,7 +529,7 @@ the image, which a redeploy wipes unless a volume is mounted). Set
 B2 with path-style, SigV4-signed requests and no SDK. `STORAGE_S3_PUBLIC_URL`
 links files straight from the bucket. Profile pictures in **Account settings**
 (`app/src/avatars.rs`, migration 0012) are the example to copy for other
-uploads; see [the file storage guide](app/content/docs/file-storage.md).
+uploads; see [the file storage guide](docs/operating/file-storage.md).
 Remove `"storage"` from the default features to drop the upload routes and the
 settings panel.
 

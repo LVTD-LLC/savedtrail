@@ -133,7 +133,9 @@ async fn blog_and_docs_pages_get_their_own_cards(pool: PgPool) {
     let app = app(pool);
     let mut paths = Vec::new();
     #[cfg(feature = "blog")]
-    paths.extend(["/blog".to_owned(), app::blog::Blog::load("http://test.local").unwrap().posts[0].path.clone()]);
+    paths.push("/blog".to_owned());
+    #[cfg(feature = "blog")]
+    paths.extend(app::blog::Blog::load("http://test.local").unwrap().posts.first().map(|post| post.path.clone()));
     #[cfg(feature = "docs")]
     paths.extend(["/docs".to_owned(), app::docs::Docs::load().unwrap().pages[0].path.clone()]);
     let mut images = std::collections::HashSet::new();
@@ -194,10 +196,10 @@ async fn company_pages_expose_contact_and_public_metadata(pool: PgPool) {
     }
     let (_, _, about) = send(&app, get("/about", None)).await;
     assert!(about.contains(app::views::company::FOUNDER));
-    assert_eq!(about.contains("cancel any time from the billing page"), cfg!(feature = "stripe"));
+    assert!(!about.to_lowercase().contains("billing"), "no paid plans are offered yet");
     let (_, _, contact) = send(&app, get("/contact", None)).await;
     assert_eq!(contact.contains("Account help."), cfg!(feature = "auth"));
-    assert_eq!(contact.contains("Billing and refunds."), cfg!(feature = "stripe"));
+    assert!(!contact.to_lowercase().contains("billing"), "no paid plans are offered yet");
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -527,7 +529,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
     assert!(!index.contains("docs-card"));
     let sections: Vec<_> =
         index.split("class=\"docs-nav-heading\">").skip(1).map(|part| part.split("</h2>").next().unwrap()).collect();
-    assert_eq!(sections, ["Getting started", "Features", "Deployment", "Developer tools"]);
+    assert_eq!(sections, ["Getting started", "Developer tools"]);
     assert_eq!(index.matches("aria-current=\"page\"").count(), 1);
     for accept in ["text/html", "text/markdown"] {
         let req = Request::get("/docs/welcome").header(header::ACCEPT, accept).body(Body::empty()).unwrap();
@@ -556,6 +558,11 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
         assert_eq!(page.matches("aria-current=\"page\"").count(), 1);
         assert!(page.contains(&format!("href=\"{}\" aria-current=\"page\"", doc.path)));
         assert!(page.contains("<h2>"));
+    }
+    // Guides for the code behind the site moved to docs/operating and must stay private.
+    for slug in ["stripe", "caprover", "qdrant", "writing-docs"] {
+        assert_eq!(send(&app, get(&format!("/docs/{slug}"), None)).await.0, StatusCode::NOT_FOUND, "{slug}");
+        assert!(!sitemap.contains(&format!("/docs/{slug}<")), "{slug}");
     }
     for accept in ["text/html", "text/markdown"] {
         let req = Request::get("/docs/missing").header(header::ACCEPT, accept).body(Body::empty()).unwrap();

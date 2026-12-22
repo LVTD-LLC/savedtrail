@@ -1,10 +1,6 @@
-+++
-title = "File storage"
-slug = "file-storage"
-description = "Store user uploads in Cloudflare R2, AWS S3 or any S3-compatible bucket, or on local disk, with profile pictures as the example."
-section = "features"
-order = 80
-+++
+# File storage
+
+Store user uploads in Cloudflare R2, AWS S3 or any S3-compatible bucket, or on local disk, with profile pictures as the example.
 
 ## What it does
 

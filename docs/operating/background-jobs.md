@@ -1,10 +1,6 @@
-+++
-title = "Background jobs"
-slug = "background-jobs"
-description = "Durable jobs in Postgres: enqueue work from a request, run it in a worker, retry on failure."
-section = "features"
-order = 70
-+++
+# Background jobs
+
+Durable jobs in Postgres: enqueue work from a request, run it in a worker, retry on failure.
 
 ## What it is
 
@@ -140,8 +136,8 @@ neither jobs nor cleanups.
 
 Split the worker out when a job class is CPU- or memory-heavy enough to
 compete with requests, or when you want to scale or restart it separately.
-It is the same image: see [Docker hosting](/docs/docker) and
-[CapRover](/docs/caprover).
+It is the same image: see [Docker hosting](docker.md) and
+[CapRover](caprover.md).
 
 ## Operate
 

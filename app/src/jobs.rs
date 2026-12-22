@@ -1,7 +1,7 @@
 //! This app's background jobs. Every kind the worker can run is registered
 //! in [`registry`]; the queue itself lives in `app_core::jobs`.
 //!
-//! When to use a job (see the Background jobs guide in `app/content/docs`):
+//! When to use a job (see `docs/operating/background-jobs.md`):
 //! work that must happen even if the process dies before it is done, that
 //! talks to another system, and that the user is not waiting on. Keep what
 //! the response needs in the handler, CPU work in `app_core::blocking`,

@@ -1,5 +1,7 @@
 # Changelog
 
+- Public docs now cover SavedTrail only. Setup guides for the code (Stripe, Qdrant, CapRover, Sentry and others) moved to `docs/operating/`, and the sample blog post is gone. About and Contact no longer mention billing, because there are no paid plans. The MCP guide lists Reddit as a source.
+
 - Enable production PostHog pageviews on public pages and Sentry error reporting via deployment secrets, without session replay, logs or tracing.
 
 - Reddit imports now include the top comments and replies under each saved post, with authors and scores, so discussions are searchable. Run the import again to add them to posts you already imported.

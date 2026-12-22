@@ -1,10 +1,6 @@
-+++
-title = "Stripe billing"
-slug = "stripe"
-description = "Configure hosted Checkout, subscriptions, one-time payments, and the customer portal."
-section = "features"
-order = 50
-+++
+# Stripe billing
+
+Configure hosted Checkout, subscriptions, one-time payments, and the customer portal.
 
 ## Hosted billing
 

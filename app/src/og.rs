@@ -1,6 +1,6 @@
 //! Per-page social cards: a generated 1200×630 link-preview image for every
 //! marketing, legal, blog and docs page, drawn with `app_core::og` once per
-//! process, including builds without blog or docs. See /docs/social-cards.
+//! process, including builds without blog or docs. See docs/operating/social-cards.md.
 
 use crate::{SharedState, views::SITE_NAME};
 use anyhow::Result;
@@ -128,7 +128,7 @@ fn render(page: &Page) -> Result<(String, Image)> {
     Ok((page.path.clone(), image))
 }
 
-/// `GET /og/{page path}.png`, e.g. `/og/blog/welcome.png`.
+/// `GET /og/{page path}.png`, e.g. `/og/docs/mcp.png`.
 pub async fn serve(State(state): State<SharedState>, Path(file): Path<String>, headers: HeaderMap) -> Response {
     let image = file.strip_suffix(".png").and_then(|path| {
         let path = if path == "index" { "/".to_owned() } else { format!("/{path}") };

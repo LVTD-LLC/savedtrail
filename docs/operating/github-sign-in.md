@@ -1,10 +1,6 @@
-+++
-title = "GitHub sign-in"
-slug = "github-sign-in"
-description = "Let people sign up and sign in with their GitHub account, and connect GitHub to an account they already have."
-section = "features"
-order = 9
-+++
+# GitHub sign-in
+
+Let people sign up and sign in with their GitHub account, and connect GitHub to an account they already have.
 
 ## What users get
 
@@ -16,7 +12,7 @@ Signing in again with the same GitHub account lands on the library, and the
 account keeps working if its GitHub email or username changes, because the
 permanent numeric GitHub user id is what identifies it.
 
-New accounts created with GitHub automatically import public stars. To sync stars without adding GitHub as a sign-in method, select **Connect GitHub** on [Integrations](/integrations). Disconnect there to stop syncing without changing sign-in or deleting links.
+New accounts created with GitHub automatically import public stars. To sync stars without adding GitHub as a sign-in method, select **Connect GitHub** on [Integrations](https://savedtrail.com/integrations). Disconnect there to stop syncing without changing sign-in or deleting links.
 
 People who already have an account connect GitHub from **Account settings**
 after confirming their password; from then on either method signs them in.
@@ -29,7 +25,7 @@ Accounts created with GitHub have no password. Instead of a password check,
 sensitive actions (changing the email address, adding a passkey, managing
 two-factor authentication, deleting the account) ask them to **Confirm with
 GitHub** first; a confirmation on the same browser session lasts five minutes.
-They can connect [Google](/docs/google-sign-in) as a second provider and then
+They can connect [Google](google-sign-in.md) as a second provider and then
 disconnect either one, but never their last. An enrolled authenticator app
 still applies: GitHub sign-in ends on the code prompt, never directly in a
 session.
