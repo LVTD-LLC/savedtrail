@@ -16,6 +16,6 @@ Use **Save link** to add a URL and title. For GitHub stars or Raindrop bookmarks
 
 Search for a domain or a few words from the title. Choose a source to narrow the results. Open a bookmark to visit the original site.
 
-To search on GitHub itself, see [how to search your GitHub stars](/blog/search-github-stars).
+To search on GitHub itself, see [how to search your GitHub stars](/blog/search-github-stars). For YouTube, see [how to search within a YouTube playlist](/blog/search-youtube-playlist).
 
 To search from your assistant, open [Integrations](/integrations#agents) and copy the MCP server URL. Follow the [MCP guide](/docs/mcp) or [use the API](/docs/api).
