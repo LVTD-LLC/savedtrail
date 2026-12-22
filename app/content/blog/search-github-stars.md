@@ -97,7 +97,7 @@ The file is a snapshot, so run the first command again to pick up new stars. It 
 
 Sometimes you remember the project but not where you saved it. It could be a star, a browser bookmark or a video.
 
-We make SavedTrail for that case. When you [sign up with GitHub](/sign-up), it imports your public stars and checks for new ones every day. It also saves README text, so one search covers names, descriptions, topics and READMEs with nothing extra to type. You can add your own note to a repository, such as "Maya suggested this for the import job", and search for that too. Raindrop bookmarks and YouTube playlists you choose can go in the same library.
+We make SavedTrail for that case. When you [sign up with GitHub](/sign-up), it imports your public stars and checks for new ones every day. It also saves README text, so one search covers names, descriptions, topics and READMEs with nothing extra to type. You can add your own note to a repository, such as "Maya suggested this for the import job", and search for that too. Raindrop bookmarks and YouTube playlists you choose can go in the same library. If the link was a video, you can also [search the playlist on YouTube](/blog/search-youtube-playlist).
 
 You can also [connect an AI agent](/docs/mcp) and ask, "What was that Rust database I starred?"
 
