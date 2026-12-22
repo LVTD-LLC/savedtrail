@@ -63,7 +63,7 @@ pub fn build(state: &AppState) -> HashMap<String, Markup> {
                 &post.description,
                 json!({
                     "headline": post.title, "datePublished": post.date.to_string(),
-                    "author": {"name": post.author},
+                    "author": {"@type": "Organization", "name": post.author, "url": format!("{origin}/")},
                     "mainEntityOfPage": format!("{origin}{}", post.path),
                     "image": format!("{origin}/og{}.png", post.path)
                 }),
