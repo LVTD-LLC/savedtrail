@@ -16,7 +16,44 @@ pub fn home() -> Markup {
                 }
             }
         }
-
+        // Name only imports a new account can use today, including the extension
+        // version in the Chrome Web Store.
+        section class="screen" {
+            h2 class="screen-title" { "Bring your saves together." }
+            p class="screen-sub" {
+                "Import your public GitHub stars and Raindrop bookmarks. " (super::SITE_NAME)
+                " then checks for new ones every day. The Chrome extension imports your X bookmarks and saves the page you’re reading."
+            }
+        }
+        @if cfg!(feature = "mcp") {
+            section class="screen" {
+                h2 class="screen-title" { "Ask your AI agent." br; span class="screen-title-soft" { "Get the link back." } }
+                p class="screen-sub" {
+                    "Try “What was that Rust database I starred?” Your agent can search your library, but it can’t change your bookmarks."
+                }
+                @if cfg!(feature = "docs") {
+                    p class="screen-sub" { a href="/docs/mcp" { "Connect an agent to your bookmarks" } }
+                }
+            }
+        }
+        section class="screen" {
+            h2 class="screen-title" { "Find the one you forgot." }
+            p class="screen-sub" { "Start with the links you’ve already saved." }
+            div class="cta" {
+                @if cfg!(feature = "auth") {
+                    a class="btn btn-primary btn-lg" href="/sign-up" { "Create an account" }
+                } @else {
+                    (contact_button())
+                }
+            }
+            @if cfg!(feature = "blog") {
+                p class="screen-sub" {
+                    "Want to search on the site itself? Read our guides to "
+                    a href="/blog/search-github-stars" { "searching your GitHub stars" } " and "
+                    a href="/blog/search-youtube-playlist" { "searching a YouTube playlist" } "."
+                }
+            }
+        }
     }
 }
 
