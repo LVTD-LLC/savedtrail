@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO youtube_videos(user_id,url,body,manual,playlist_tags,owns_description,owns_author)\n         SELECT user_id,url,CASE WHEN url LIKE '%3' THEN 'Pasted words' ELSE 'Generated words' END,\n         url LIKE '%3','{Playlist}',true,source='YouTube' FROM saved_items WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c85540410d963287e8dd2e97325d11a22e5fce6ee314f427c6018eb1f0e1cf3"
+}

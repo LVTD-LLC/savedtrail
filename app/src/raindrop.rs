@@ -161,7 +161,7 @@ mod tests {
             }),
         );
         let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-        let mut client = Client::new("id".into(), "test-secret".into(), SITE, false).unwrap();
+        let mut client = Client::new("id".into(), "test-secret".into(), SITE).unwrap();
         assert_eq!(client.endpoint, "https://api.raindrop.io/v1/oauth/access_token");
         client.endpoint = format!("http://{addr}/token");
         let (mut state, r) = crate::build(

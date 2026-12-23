@@ -356,8 +356,7 @@ async fn clear_library(
     sqlx::query!("DELETE FROM social_login_flows WHERE user_id=$1 AND purpose='stars'", id).execute(&mut *tx).await?;
     sqlx::query!("DELETE FROM source_syncs WHERE user_id=$1", id).execute(&mut *tx).await?;
     sqlx::query!("WITH cancelled AS (DELETE FROM raindrop_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM raindrop_connections WHERE user_id=$1",id).execute(&mut *tx).await?;
-    sqlx::query!("WITH cancelled AS (DELETE FROM youtube_flows f USING sessions s WHERE f.session_hash=s.token_hash AND s.user_id=$1) DELETE FROM youtube_connections WHERE user_id=$1",id).execute(&mut *tx).await?;
-    // Cascades to origins and transcripts, including user annotations.
+    // Deleting bookmarks also deletes their origins.
     sqlx::query!("DELETE FROM saved_items WHERE user_id=$1", id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())

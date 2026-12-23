@@ -178,9 +178,9 @@ async fn legal_pages_render_and_list_only_enabled_services(pool: PgPool) {
     let (_, _, privacy) = send(&app, get("/privacy", None)).await;
     #[cfg(feature = "auth")]
     {
-        assert!(home.contains("YouTube links and imports") && home.contains("AI agents cannot access them"));
-        assert!(privacy.contains("read-only access through YouTube API Services"));
-        assert!(privacy.contains("API and MCP server exclude YouTube links and imports"));
+        assert!(!home.contains("Search your YouTube playlists"));
+        assert!(privacy.contains("We no longer connect to YouTube"));
+        assert!(!privacy.contains("Connect YouTube") && !privacy.contains("youtube.readonly"));
     }
     assert_eq!(privacy.contains("<strong>Mailgun</strong>"), cfg!(feature = "auth"));
     assert_eq!(privacy.contains("<strong>Google</strong>"), cfg!(feature = "google"));
@@ -418,7 +418,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(31), "expected migrations 0001..0031");
+    assert_eq!(latest, Some(32), "expected migrations 0001..0032");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1748,23 +1748,15 @@ async fn mcp_route_and_settings_link_follow_the_feature(pool: PgPool) {
     assert_eq!(settings.contains("href=\"/docs/mcp\""), enabled && cfg!(feature = "docs"));
 }
 
-#[cfg(feature = "api")]
-#[sqlx::test(migrations = "../migrations")]
-async fn youtube_is_visible_only_in_the_signed_in_library(pool: PgPool) {
-    let (user, cookie) = settings_user(&pool, "library@example.com").await;
-    let app = app(pool.clone());
-    let (_, _, page) = send(&app, form("/settings", "action=create_api_key&name=reader", Some(&cookie))).await;
-    let key = new_key(&page);
-    // Include a mixed bookmark, a legacy origin without a video row, and a
-    // retained link that no longer has a YouTube source after disconnect.
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = false)]
+async fn retiring_youtube_preserves_personal_content_and_other_sources(pool: PgPool) {
+    app::MIGRATOR.run_to(31, &pool).await.unwrap();
+    let (owner, cookie) = settings_user(&pool, "legacy-import@example.com").await;
+    let id = owner.id;
     sqlx::query!(
-        "INSERT INTO saved_items(user_id,url,title,source,saved_at) VALUES
-        ($1,'https://example.com/','Public example','Manual',now()-interval '1 day'),
-        ($1,'https://www.youtube.com/watch?v=video_12345','Private title','YouTube',now()),
-        ($1,'https://example.com/shared','Private merged title','Manual',now()),
-        ($1,'https://example.com/legacy','Private legacy title','Chrome',now()),
-        ($1,'https://youtu.be/video_12345','Private retained link','Manual',now())",
-        user.id
+        "INSERT INTO youtube_flows(session_hash,state_hash) SELECT token_hash,'pending' FROM sessions WHERE user_id=$1",
+        id
     )
     .execute(&pool)
     .await
@@ -1772,34 +1764,129 @@ async fn youtube_is_visible_only_in_the_signed_in_library(pool: PgPool) {
     sqlx::query!(
         "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)
         VALUES ($1,'fake',now(),'{}',gen_random_uuid())",
-        user.id
+        id
     )
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query!(
-        "INSERT INTO youtube_videos(user_id,url,body) VALUES ($1,'https://example.com/shared','Private saffron transcript')",
-        user.id
+        "INSERT INTO source_syncs(user_id,source,youtube_owner,lease) VALUES ($1,'YouTube',$1,gen_random_uuid())",
+        id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query!(
+        "INSERT INTO saved_items(user_id,url,title,source,tags,context,content,author,description) VALUES
+         ($1,'https://www.youtube.com/watch?v=1','Imported','YouTube','{Playlist}','','','Channel','Description'),
+         ($1,'https://www.youtube.com/watch?v=2','My title','Manual','{Mine,Playlist}','My note','My capture','Me','Description'),
+         ($1,'https://www.youtube.com/watch?v=3','Imported','YouTube','{Playlist}','','','Channel','Description')",id
     ).execute(&pool).await.unwrap();
     sqlx::query!(
-        "INSERT INTO save_origins(user_id,url,source,external_id,saved_at) VALUES
-        ($1,'https://example.com/legacy','YouTube','PL:legacy',now()),
-        ($1,'https://example.com/shared','Raindrop','12',now())",
-        user.id
+        "INSERT INTO save_origins(user_id,url,source,external_id,saved_at)
+         SELECT user_id,url,'YouTube','PL:video',now() FROM saved_items WHERE user_id=$1",
+        id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO youtube_videos(user_id,url,body,manual,playlist_tags,owns_description,owns_author)
+         SELECT user_id,url,CASE WHEN url LIKE '%3' THEN 'Pasted words' ELSE 'Generated words' END,
+         url LIKE '%3','{Playlist}',true,source='YouTube' FROM saved_items WHERE user_id=$1",
+        id
     )
     .execute(&pool)
     .await
     .unwrap();
 
-    let (status, _, page) = send(&app, get("/library?source=youtube", Some(&cookie))).await;
+    app::MIGRATOR.run(&pool).await.unwrap();
+    let remaining =
+        sqlx::query!("SELECT title,source,tags,context,content,author,description FROM saved_items ORDER BY url")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining.len(), 2);
+    assert_eq!(remaining[0].title, "My title");
+    assert_eq!(remaining[0].context, "My note");
+    assert_eq!(remaining[0].tags, ["Mine"]);
+    assert_eq!(remaining[0].content, "My capture");
+    assert_eq!(remaining[0].author, "Me");
+    assert!(remaining[0].description.is_empty());
+    assert_eq!(remaining[1].source, "Manual");
+    assert_eq!(remaining[1].title, "https://www.youtube.com/watch?v=3");
+    assert_eq!(remaining[1].content, "Pasted words");
+    assert!(remaining[1].author.is_empty() && remaining[1].tags.is_empty());
+    assert_eq!(sqlx::query_scalar!("SELECT source FROM source_syncs").fetch_all(&pool).await.unwrap(), ["Raindrop"]);
+    assert_eq!(
+        sqlx::query_scalar!(
+            "SELECT EXISTS(SELECT FROM youtube_connections) OR EXISTS(SELECT FROM youtube_videos)
+         OR EXISTS(SELECT FROM youtube_flows) OR EXISTS(SELECT FROM save_origins WHERE source='YouTube')"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        Some(false)
+    );
+    // A callback from a retiring server cannot recreate a grant during deploy.
+    let rejected = sqlx::query!(
+        "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)
+        VALUES ($1,'fake',now(),'{}',gen_random_uuid())",
+        id
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(rejected.as_database_error().unwrap().constraint(), Some("youtube_connections_retired"));
+    let app = app(pool);
+    let (status, _, page) = send(&app, get("/library?q=pasted", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("Private title") && page.contains("Private legacy title"));
-    let (_, _, page) = send(&app, get("/library?q=saffron", Some(&cookie))).await;
-    assert!(page.contains("Private merged title") && page.contains("Private saffron transcript"));
-    let capture = "url=https://www.youtube.com/watch?v=video_12345&title=Captured";
-    let (status, _, body) = send(&app, form("/library/capture/content", capture, Some(&cookie))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("Captured") && !body.contains("Private"));
+    assert!(page.contains("Pasted words"));
+}
+
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn youtube_imports_and_transcript_routes_are_gone(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "removed@example.com").await;
+    let app = app(pool);
+    for path in [
+        "/integrations/youtube/connect",
+        "/integrations/youtube/disconnect",
+        "/integrations/youtube/select",
+        "/integrations/youtube/refresh",
+        "/library/transcript",
+    ] {
+        assert_eq!(send(&app, form(path, "", Some(&cookie))).await.0, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(send(&app, get("/integrations/youtube/callback", Some(&cookie))).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, get("/library?source=youtube", Some(&cookie))).await.0, StatusCode::BAD_REQUEST);
+    let page = send(&app, get("/integrations", Some(&cookie))).await.2;
+    assert!(!page.contains("/integrations/youtube") && !page.contains("Playlists to sync"));
+    let library = send(&app, get("/library", Some(&cookie))).await.2;
+    assert!(!library.contains("source=youtube"));
+}
+
+#[cfg(feature = "api")]
+#[sqlx::test(migrations = "../migrations")]
+async fn saved_youtube_links_remain_private_to_the_website(pool: PgPool) {
+    let (_, cookie) = settings_user(&pool, "library@example.com").await;
+    let app = app(pool);
+    let (_, _, page) = send(&app, form("/settings", "action=create_api_key&name=reader", Some(&cookie))).await;
+    let key = new_key(&page);
+    for (url, title) in [
+        ("https://example.com/", "Public example"),
+        ("https://www.youtube.com/watch?v=video_12345", "Private title"),
+        ("https://youtu.be/video_12345", "Private short link"),
+    ] {
+        let body = format!("url={url}&title={title}");
+        assert_eq!(send(&app, form("/library", &body, Some(&cookie))).await.0, StatusCode::SEE_OTHER);
+    }
+    let (_, _, page) = send(&app, get("/library?q=private", Some(&cookie))).await;
+    assert!(page.contains("Private title") && page.contains("Private short link"));
 
     for query in ["", "?limit=1", "?source=manual"] {
         let (status, headers, body) = send(&app, bearer(&format!("/api/v1/items{query}"), Some(&key))).await;
@@ -1810,7 +1897,7 @@ async fn youtube_is_visible_only_in_the_signed_in_library(pool: PgPool) {
         assert_eq!(items[0]["title"], "Public example");
         assert!(!body.contains("transcript"));
     }
-    for query in ["q=saffron", "q=private", "source=raindrop", "source=chrome", "page=2&limit=1"] {
+    for query in ["q=private", "page=2&limit=1"] {
         let (status, _, body) = send(&app, bearer(&format!("/api/v1/items?{query}"), Some(&key))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "[]");
@@ -1823,7 +1910,7 @@ async fn youtube_is_visible_only_in_the_signed_in_library(pool: PgPool) {
     #[cfg(feature = "mcp")]
     {
         use serde_json::json;
-        for args in [json!({"limit":1}), json!({"q":"saffron"}), json!({"source":"youtube"})] {
+        for args in [json!({"limit":1}), json!({"q":"private"}), json!({"source":"youtube"})] {
             let rpc = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
                 "params":{"name":"search_saved_items","arguments":args}});
             let (status, _, body) = send(&app, mcp(Some(&key), &rpc.to_string())).await;
@@ -3100,13 +3187,13 @@ async fn library_first_navigation_and_search(pool: PgPool) {
     );
     assert!(integrations.contains(r#"href="https://x.com/i/history""#));
     let sources = integrations.split_once(r#"<div class="sources">"#).unwrap().1;
-    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 7);
+    assert_eq!(sources.matches(r#"<section class="source">"#).count(), 6);
     assert!(sources.contains("Reddit saved") && sources.contains(r#"href="https://www.reddit.com/user/me/saved""#));
     assert!(sources.contains("Chrome bookmarks") && sources.contains("Turn on bookmark sync"));
     assert!(!sources.contains("Automatic imports") && !sources.contains("Save from Chrome"));
     assert!(sources.contains("Start background import") && sources.contains("Run it again for new bookmarks"));
     assert!(sources.contains("FxTwitter"));
-    assert!(integrations.contains("YouTube") && !integrations.contains("Connect YouTube"));
+    assert!(!integrations.contains("/integrations/youtube"));
     assert_eq!(integrations.contains("http://test.local/mcp"), cfg!(feature = "mcp"));
 }
 
@@ -3311,7 +3398,6 @@ async fn settings_clear_library_only_for_confirmed_owner(pool: PgPool) {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query!("INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation) VALUES ($1,'',now(),'{}',gen_random_uuid())", id).execute(&pool).await.unwrap();
         sqlx::query!("INSERT INTO source_syncs(user_id,source,github_login) VALUES ($1,'GitHub','books')", id)
             .execute(&pool)
             .await
@@ -3332,10 +3418,6 @@ async fn settings_clear_library_only_for_confirmed_owner(pool: PgPool) {
         [other.id, other.id]
     );
     assert_eq!(
-        sqlx::query_scalar!("SELECT user_id FROM youtube_connections").fetch_all(&pool).await.unwrap(),
-        [other.id]
-    );
-    assert_eq!(
         sqlx::query_scalar!("SELECT user_id FROM raindrop_connections").fetch_all(&pool).await.unwrap(),
         [other.id]
     );
@@ -3345,27 +3427,16 @@ async fn settings_clear_library_only_for_confirmed_owner(pool: PgPool) {
 #[cfg(feature = "auth")]
 #[sqlx::test(migrations = "../migrations")]
 async fn library_reader_and_integration_controls(pool: PgPool) {
-    let (owner, cookie) = settings_user(&pool, "reader@example.com").await;
-    let app = app(pool.clone());
+    let (_, cookie) = settings_user(&pool, "reader@example.com").await;
+    let app = app(pool);
     let capture = "url=https://x.com/anne/status/123&title=X+·+%40anne+—+Read+this+post&content=Read+this+post";
     assert_eq!(send(&app, form("/library/capture/content", capture, Some(&cookie))).await.0, StatusCode::OK);
     let list = send(&app, get("/library", Some(&cookie))).await.2;
     let detail = send(&app, get(bookmark_path(&list), Some(&cookie))).await.2;
     assert!(detail.contains("<h1>X · @anne</h1>"));
     assert_eq!(detail.matches("Read this post").count(), 1);
-    sqlx::query!(
-        r#"INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,selected,generation)
-        VALUES ($1,'',now(),'{"LL":"Liked videos"}','{LL}',gen_random_uuid())"#,
-        owner.id
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
     let page = send(&app, get("/integrations", Some(&cookie))).await.2;
-    let youtube = page.split_once("<h2>YouTube</h2>").unwrap().1.split_once("</section>").unwrap().0;
-    assert!(youtube.contains("/integrations/youtube/disconnect") && youtube.contains("/integrations/youtube/select"));
-    assert!(page.contains(r#"<details class="playlist-options"><summary>Playlists to sync · 1 selected"#));
-    assert!(page.contains(r#"value="LL" checked"#));
+    assert!(page.contains("Raindrop") && page.contains("GitHub"));
     if cfg!(feature = "mcp") {
         assert!(page.contains("Copy prompt") && page.contains("/mcp") && page.contains("search_saved_items"));
     }

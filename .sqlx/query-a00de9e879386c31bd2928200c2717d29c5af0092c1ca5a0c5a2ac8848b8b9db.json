@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(SELECT FROM youtube_connections) OR EXISTS(SELECT FROM youtube_videos)\n         OR EXISTS(SELECT FROM youtube_flows) OR EXISTS(SELECT FROM save_origins WHERE source='YouTube')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a00de9e879386c31bd2928200c2717d29c5af0092c1ca5a0c5a2ac8848b8b9db"
+}

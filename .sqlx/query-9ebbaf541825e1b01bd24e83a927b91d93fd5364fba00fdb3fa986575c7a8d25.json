@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          CASE WHEN $6::uuid IS NULL THEN true ELSE\n              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS \"show_content!\",\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          concat_ws(E'\\n\\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),\n              CASE WHEN $6 IS NOT NULL THEN v.body END\n          ) AS \"content!\",\n          CASE WHEN v.body IS NOT NULL THEN substring(v.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(v.body),lower(word)),0))\n             FROM unnest($3::text[]) word),1)-100) FOR 360) END AS transcript_excerpt,\n          v.manual AS \"transcript_manual?\",\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        LEFT JOIN youtube_videos v USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          -- An item can contain YouTube fields even when another source saved it first.\n          AND ($7 OR (\n            source <> 'YouTube' AND url !~* $8\n            AND v.user_id IS NULL\n            AND NOT EXISTS (SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND o.source='YouTube')\n          ))\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND (v.body IS NULL OR strpos(lower(v.body),lower(term))=0)\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
+  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          CASE WHEN $6::uuid IS NULL THEN true ELSE\n              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS \"show_content!\",\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END AS \"content!\",\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          AND ($7 OR url !~* $8)\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
   "describe": {
     "columns": [
       {
@@ -155,23 +155,6 @@
       },
       {
         "ordinal": 15,
-        "name": "transcript_excerpt",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 16,
-        "name": "transcript_manual?",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "youtube_videos",
-            "name": "manual"
-          }
-        }
-      },
-      {
-        "ordinal": 17,
         "name": "origins!: _",
         "type_info": "Jsonb",
         "origin": "Expression"
@@ -205,10 +188,8 @@
       false,
       null,
       null,
-      null,
-      false,
       null
     ]
   },
-  "hash": "70818641898fac564d694540a2f9aae9c774c6b712f83c1fe7c9ca885dd5e17a"
+  "hash": "9ebbaf541825e1b01bd24e83a927b91d93fd5364fba00fdb3fa986575c7a8d25"
 }

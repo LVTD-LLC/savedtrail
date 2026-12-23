@@ -44,10 +44,6 @@ on:
         required: false
       GOOGLE_CLIENT_SECRET:
         required: false
-      YOUTUBE_CLIENT_ID:
-        required: false
-      YOUTUBE_CLIENT_SECRET:
-        required: false
       ST_GITHUB_CLIENT_ID:
         required: true
       ST_GITHUB_CLIENT_SECRET:
@@ -129,8 +125,6 @@ jobs:
           RAINDROP_CLIENT_SECRET: ${{ secrets.RAINDROP_CLIENT_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
         run: |
@@ -152,8 +146,6 @@ jobs:
           RAINDROP_CLIENT_SECRET: ${{ secrets.RAINDROP_CLIENT_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
         run: kamal lock release || true

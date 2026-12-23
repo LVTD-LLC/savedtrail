@@ -1,5 +1,7 @@
 # Changelog
 
+- Retire YouTube playlist and liked video imports. Keep personal notes, tags, pasted text and separately saved links in the library. Google sign-in is unchanged.
+
 - The homepage preview image has alt text that matches the words in the picture again.
 
 - The homepage now says what you can import (GitHub stars, Raindrop, X bookmarks and web pages), shows what to ask an AI agent and links to the guides. Its search title and description name those sources.

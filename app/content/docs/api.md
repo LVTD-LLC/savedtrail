@@ -8,7 +8,7 @@ order = 10
 
 ## Find saved links
 
-The API excludes YouTube links and imports, including bookmarks you also saved from another source. Sign in to [your library](/library) to search them.
+The API excludes YouTube links. Sign in to [your library](/library) to search them.
 
 Create an [API key](/settings#api-keys) and store it as a secret named `SAVEDTRAIL_API_KEY`. Do not put keys in URLs or client-side code.
 

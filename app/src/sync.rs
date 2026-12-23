@@ -278,9 +278,6 @@ impl Task {
     }
 
     async fn store(&self, pool: &sqlx::PgPool, rows: &[Value]) -> Result<(), sqlx::Error> {
-        self.store_page(pool, rows, None).await
-    }
-    async fn store_page(&self, pool: &sqlx::PgPool, rows: &[Value], cursor: Option<String>) -> Result<(), sqlx::Error> {
         let github = self.github_login.is_some();
         let size = if github { 100 } else { 50 };
         let mut tx = pool.begin().await?;
@@ -376,69 +373,29 @@ impl Task {
             .await?
             .rows_affected()
                 == 1;
-            let added_tags;
-            let (new_tags, new_author, new_description, new_date) = if inserted {
+            if inserted {
                 added += 1;
-                (tags.as_slice(), !author.is_empty(), !description.is_empty(), published.is_some())
             } else {
-                // A separate statement sees concurrent inserts after ON CONFLICT
-                // waits. Lock the prior values before recording YouTube ownership.
-                let change = sqlx::query!(
-                    r#"WITH prior AS (
-                        SELECT user_id,url,tags,author,description,published_at FROM saved_items
-                        WHERE user_id=$1 AND url=$2 FOR UPDATE
-                    )
-                    UPDATE saved_items i SET
-                        tags=bookmark_tags(i.tags || $5::text[]),
-                        title=CASE WHEN i.source='YouTube' AND $4='YouTube' THEN $3 ELSE i.title END,
-                        author=COALESCE(NULLIF(i.author,''),$6),
-                        description=COALESCE(NULLIF(i.description,''),$7),
-                        published_at=COALESCE(i.published_at,$8),
-                        content=COALESCE(NULLIF(i.content,''),$10),
-                        context=CASE WHEN i.context='' AND $9<>'' AND NOT EXISTS
+                // A separate statement sees concurrent inserts after ON CONFLICT waits.
+                sqlx::query!(
+                    "UPDATE saved_items i SET
+                        tags=bookmark_tags(i.tags || $3::text[]),
+                        author=COALESCE(NULLIF(i.author,''),$4),
+                        description=COALESCE(NULLIF(i.description,''),$5),
+                        published_at=COALESCE(i.published_at,$6),
+                        content=COALESCE(NULLIF(i.content,''),$8),
+                        context=CASE WHEN i.context='' AND $7<>'' AND NOT EXISTS
                             (SELECT FROM save_origins o WHERE (o.user_id,o.url,o.source)=($1,$2,'Raindrop'))
-                            THEN $9 ELSE i.context END
-                    FROM prior p WHERE (p.user_id,p.url)=(i.user_id,i.url)
-                    RETURNING CASE WHEN $4='YouTube' THEN
-                        ARRAY(SELECT unnest(i.tags) EXCEPT SELECT unnest(p.tags))
-                        ELSE '{}'::text[] END AS "added_tags!",
-                        (p.author='' AND i.author<>'') AS "added_author!",
-                        (p.description='' AND i.description<>'') AS "added_description!",
-                        (p.published_at IS NULL AND i.published_at IS NOT NULL) AS "added_date!""#,
+                            THEN $7 ELSE i.context END
+                    WHERE (i.user_id,i.url)=($1,$2)",
                     self.user_id,
                     link.as_str(),
-                    title,
-                    self.source,
                     &tags,
                     author,
                     description,
                     published,
                     context,
                     content
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                added_tags = change.added_tags;
-                (added_tags.as_slice(), change.added_author, change.added_description, change.added_date)
-            };
-            if self.source == "YouTube" {
-                sqlx::query!(
-                    "INSERT INTO youtube_videos AS v
-                        (user_id,url,public_video,playlist_tags,owns_author,owns_description,owns_published_at)
-                    VALUES ($1,$2,$3,bookmark_tags($4),$5,$6,$7)
-                    ON CONFLICT(user_id,url) DO UPDATE SET public_video=excluded.public_video,
-                        body=CASE WHEN excluded.public_video OR v.manual THEN v.body END,
-                        playlist_tags=bookmark_tags(v.playlist_tags || excluded.playlist_tags),
-                        owns_author=v.owns_author OR excluded.owns_author,
-                        owns_description=v.owns_description OR excluded.owns_description,
-                        owns_published_at=v.owns_published_at OR excluded.owns_published_at",
-                    self.user_id,
-                    link.as_str(),
-                    item["public_video"] == true,
-                    new_tags,
-                    new_author,
-                    new_description,
-                    new_date
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -454,13 +411,7 @@ impl Task {
                 (None, None, None)
             };
             sqlx::query!(
-                "WITH shared_tags AS (
-                    UPDATE youtube_videos v SET playlist_tags=ARRAY(
-                        SELECT tag FROM unnest(v.playlist_tags) tag
-                        WHERE NOT EXISTS (SELECT FROM unnest($9::text[]) incoming WHERE lower(tag)=lower(incoming))
-                    ) WHERE $3<>'YouTube' AND (v.user_id,v.url)=($1,$2) AND cardinality($9::text[])>0
-                )
-                INSERT INTO save_origins(user_id,url,source,external_id,saved_at,homepage,language,license)
+                "INSERT INTO save_origins(user_id,url,source,external_id,saved_at,homepage,language,license)
                 VALUES ($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8)
                 ON CONFLICT(user_id,url,source,external_id) DO UPDATE SET
                 saved_at=COALESCE($5,save_origins.saved_at),refreshed_at=now(),
@@ -472,20 +423,10 @@ impl Task {
                 saved,
                 site,
                 language,
-                license,
-                &tags
+                license
             )
             .execute(&mut *tx)
             .await?;
-        }
-        if self.source == "YouTube" {
-            complete = cursor.is_none();
-            head = cursor;
-            if complete {
-                sqlx::query!("UPDATE youtube_connections SET verified_at=now() WHERE user_id=$1", self.user_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
         }
         sqlx::query!(
             "UPDATE source_syncs SET lease=NULL,added=added+$4,
@@ -510,19 +451,6 @@ impl Task {
 
 async fn step(state: &SharedState, client: &reqwest::Client, directory: &mut Directory) -> Result<bool, sqlx::Error> {
     let Some(task) = claim(&state.pool).await? else { return Ok(false) };
-    if task.source == "YouTube" {
-        match crate::youtube::page(state, task.user_id, task.pending_head.as_deref()).await {
-            Ok((rows, next)) => task.store_page(&state.pool, &rows, next).await?,
-            Err(_) => {
-                task.fail(
-                    &state.pool,
-                    Failure("YouTube unavailable. Retrying in one hour. Reconnect if this persists.", 3600),
-                )
-                .await?
-            }
-        }
-        return Ok(true);
-    }
     match task.fetch(state, client, directory).await {
         Ok(rows) => task.store(&state.pool, &rows).await?,
         Err(reason) => {
@@ -626,18 +554,7 @@ pub async fn run(state: SharedState) {
         .build()
         .expect("sync HTTP client");
     let mut directory = Directory::default();
-    let mut cleanup = std::time::Instant::now();
     loop {
-        if std::time::Instant::now() >= cleanup {
-            cleanup = std::time::Instant::now() + Duration::from_secs(3600);
-            if sqlx::query!("DELETE FROM youtube_connections WHERE verified_at < now()-interval '6 days'")
-                .execute(&state.pool)
-                .await
-                .is_err()
-            {
-                tracing::error!("YouTube cleanup failed");
-            }
-        }
         let pause = match step(&state, &client, &mut directory).await {
             Ok(true) => 2,
             Ok(false) => match enrich(&state.pool, |url| client.get(url)).await {
@@ -898,68 +815,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../migrations")]
-    async fn youtube_removes_only_its_contributions_to_shared_links(pool: sqlx::PgPool) {
-        let user = owner(&pool).await;
-        sqlx::query!(
-            "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)
-            VALUES ($1,'fake',now(),$2,$3)",
-            user,
-            r#"{"LL":"Liked videos","PL":"Research"}"#,
-            Uuid::now_v7()
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)", user)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let url = "https://www.youtube.com/watch?v=video_12345";
-        sqlx::query!(
-            "INSERT INTO saved_items(user_id,url,title,source,tags,author,context)
-            VALUES ($1,$2,'My link','Manual','{Personal}','Original','Keep this')",
-            user,
-            url
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let video = |playlist: &str, tag: &str| {
-            json!({"_id":format!("{playlist}:video_12345"),
-            "link":url,"tags":[tag],"author":"Channel","excerpt":"Video description",
-            "published_at":"2020-03-01T10:00:00Z"})
-        };
-        let liked = video("LL", "Liked videos");
-        next(&pool).await.store(&pool, &[liked.clone(), video("PL", "Research")]).await.unwrap();
-        due(&pool).await;
-        next(&pool).await.store(&pool, &[liked]).await.unwrap();
-        let updated = sqlx::query!("SELECT tags,description FROM saved_items WHERE user_id=$1", user)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(updated.tags, ["Personal", "Liked videos"]);
-        assert_eq!(updated.description, "Video description");
-        sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", user)
-            .execute(&pool)
-            .await
-            .unwrap();
-        next(&pool).await.store(&pool, &[json!({"_id":55,"link":url,"tags":["liked videos"]})]).await.unwrap();
-        sqlx::query!("DELETE FROM youtube_connections WHERE user_id=$1", user).execute(&pool).await.unwrap();
-        let remaining = sqlx::query!(
-            "SELECT title,author,description,context,tags,published_at FROM saved_items WHERE user_id=$1",
-            user
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(remaining.title, "My link");
-        assert_eq!(remaining.author, "Original");
-        assert_eq!(remaining.tags, ["Personal", "Liked videos"]);
-        assert_eq!(remaining.context, "Keep this");
-        assert!(remaining.description.is_empty() && remaining.published_at.is_none());
-    }
-
-    #[sqlx::test(migrations = "../migrations")]
     async fn raindrop_backfill_daily_and_disconnect(pool: sqlx::PgPool) {
         let user = owner(&pool).await;
         sqlx::query!("INSERT INTO raindrop_connections(user_id,sealed,expires_at) VALUES ($1,'fake',now())", user)
@@ -1003,238 +858,5 @@ mod tests {
         running.store(&pool, &[item(53)]).await.unwrap();
         assert_eq!(count(&pool).await, 52);
         assert!(claim(&pool).await.unwrap().is_none());
-    }
-}
-
-#[cfg(test)]
-mod youtube_tests {
-    use super::*;
-    use app_auth::sessions;
-    use axum::{
-        Form, Json, Router,
-        body::Body,
-        http::{Request, header},
-        routing::{get, post},
-    };
-    use serde_json::json;
-    use std::collections::HashMap;
-    use tower::ServiceExt;
-    const SITE: &str = "http://localhost:3000";
-    #[sqlx::test(migrations = "../migrations")]
-    async fn youtube_explicit_grant_selection_pages_and_disconnect(pool: sqlx::PgPool) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let checks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mock=Router::new()
-        .route("/token",post(|Form(form):Form<HashMap<String,String>>|async move{
-            assert_eq!(form["client_secret"],"test-secret");
-            if form["grant_type"]=="refresh_token" {
-                assert_eq!(form["refresh_token"],"renew");
-                Json(json!({"access_token":"second","expires_in":3600}))
-            }else{
-                assert_eq!(form["redirect_uri"],"http://localhost:3000/integrations/youtube/callback");
-                Json(json!({"access_token":"first","refresh_token":"renew","expires_in":30}))
-            }
-        }))
-        .route("/playlists",get(||async{Json(json!({"items":[{"id":"PL1","snippet":{"title":"Research"}}]}))}))
-        .route("/videos",get(|headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|async move{
-            assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
-            assert_eq!(q["id"],"video_12345");
-            assert_eq!(q["part"],"snippet,status");
-            Json(json!({"items":[{"id":"video_12345","status":{"privacyStatus":"public"},"snippet":{"title":"A short","channelTitle":"Creator","description":"Example","publishedAt":"2000-01-01T00:00:00Z"}}]}))
-        }))
-        .route("/playlistItems",get(move |headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|{
-            let checks=checks.clone();
-            async move{
-            use axum::response::IntoResponse;
-            assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
-            if q["playlistId"]=="YS"{
-                if q["part"]=="contentDetails" {
-                    if q.contains_key("pageToken"){assert_eq!(q["pageToken"],"shorts-more");return Json(json!({"items":[]})).into_response()}
-                    return Json(json!({"items":[{"contentDetails":{"videoId":"video_12345"}}],"nextPageToken":"shorts-more"})).into_response()
-                }
-                assert_eq!(q["maxResults"],"5");
-                match checks.fetch_add(1,std::sync::atomic::Ordering::SeqCst){
-                    0=>return axum::http::StatusCode::NOT_FOUND.into_response(),
-                    1=>return Json(json!({"items":[]})).into_response(),
-                    2=>return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                    _=>return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-                }
-            }
-            if q.contains_key("pageToken"){return Json(json!({"items":[]})).into_response()}
-            assert_eq!(q["part"],"snippet,status,contentDetails");
-            let mut page=json!({"items":[{"contentDetails":{"videoPublishedAt":"2000-01-01T00:00:00Z"},"status":{"privacyStatus":"public"},"snippet":{"title":"A short","resourceId":{"videoId":"video_12345"},"videoOwnerChannelTitle":"Creator","description":"Example","publishedAt":"2026-01-02T03:04:05Z"}}]});
-            if q["playlistId"]=="LL"{page["nextPageToken"]="more".into()}
-            Json(page).into_response()
-        }}));
-        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-        let mut client = crate::grant::Client::new("id".into(), "test-secret".into(), SITE, true).unwrap();
-        client.api = format!("http://{addr}");
-        client.endpoint = format!("http://{addr}/token");
-        let (mut state, r) = crate::build(
-            app_core::Config {
-                bind_addr: "127.0.0.1:0".into(),
-                site_url: SITE.into(),
-                database_url: String::new(),
-                session_ttl_days: 30,
-            },
-            pool.clone(),
-        );
-        drop(r);
-        std::sync::Arc::get_mut(&mut state).unwrap().youtube = Some(client);
-        let app = crate::routes::router(state.clone());
-        let user = Uuid::now_v7();
-        sqlx::query!("INSERT INTO users (id,email,password_hash) VALUES ($1,'yt@example.com','unused')", user)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let first = sessions::create(&pool, user, time::Duration::days(1)).await.unwrap();
-        let other = sessions::create(&pool, user, time::Duration::days(1)).await.unwrap();
-        let call = |method: &str, path: &str, session: &str, body: String| {
-            app.clone().oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(path)
-                    .header(header::ORIGIN, SITE)
-                    .header(header::COOKIE, format!("session={session}"))
-                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                    .body(Body::from(body))
-                    .unwrap(),
-            )
-        };
-        let start = call("POST", "/integrations/youtube/connect", &first, String::new()).await.unwrap();
-        let url = reqwest::Url::parse(start.headers()[header::LOCATION].to_str().unwrap()).unwrap();
-        assert_eq!(url.host_str(), Some("accounts.google.com"));
-        let params = url.query_pairs().collect::<HashMap<_, _>>();
-        assert_eq!(params["scope"], "https://www.googleapis.com/auth/youtube.readonly");
-        let path = format!("/integrations/youtube/callback?code=abc&state={}", params["state"]);
-        for (session, result) in [(&other, "failed"), (&first, "connected"), (&first, "failed")] {
-            let res = call("GET", &path, session, String::new()).await.unwrap();
-            assert_eq!(res.headers()[header::LOCATION], format!("/integrations?youtube={result}"));
-            assert_eq!(res.headers()[header::REFERRER_POLICY], "no-referrer");
-        }
-        assert!(claim(&pool).await.unwrap().is_none());
-        let row = sqlx::query!("SELECT generation,sealed FROM youtube_connections WHERE user_id=$1", user)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert!(!String::from_utf8_lossy(&row.sealed).contains("renew"));
-        let refreshed = call("POST", "/integrations/youtube/refresh", &first, String::new()).await.unwrap();
-        assert_eq!(refreshed.headers()[header::LOCATION], "/integrations?youtube=refreshed");
-        assert!(claim(&pool).await.unwrap().is_none());
-        for notice in ["shorts-404", "shorts-empty"] {
-            let res = call(
-                "POST",
-                "/integrations/youtube/select",
-                &first,
-                format!("generation={}&playlist=YS", row.generation),
-            )
-            .await
-            .unwrap();
-            assert_eq!(res.headers()[header::LOCATION], format!("/integrations?youtube={notice}"));
-            assert!(claim(&pool).await.unwrap().is_none());
-        }
-        let res = call(
-            "POST",
-            "/integrations/youtube/select",
-            &first,
-            format!("generation={}&playlist=LL&playlist=YS", row.generation),
-        )
-        .await
-        .unwrap();
-        assert_eq!(res.headers()[header::LOCATION], "/integrations?youtube=partial-shorts-503");
-        let http = reqwest::Client::new();
-        for expected in [true, true, false] {
-            assert_eq!(step(&state, &http, &mut Directory::default()).await.unwrap(), expected);
-        }
-        let mixed = call("GET", "/integrations?youtube=partial-shorts-503", &first, String::new()).await.unwrap();
-        let body = axum::body::to_bytes(mixed.into_body(), 1024 * 1024).await.unwrap();
-        let text = std::str::from_utf8(&body).unwrap();
-        assert!(text.contains("HTTP 503") && text.contains("Other selected playlists are queued"));
-        let res = call(
-            "POST",
-            "/integrations/youtube/select",
-            &first,
-            format!("generation={}&playlist=LL&playlist=PL1&playlist=YS&playlist=bad", row.generation),
-        )
-        .await
-        .unwrap();
-        assert_eq!(res.status(), 303);
-        let http = reqwest::Client::new();
-        for expected in [true, true, true, true, true, false] {
-            assert_eq!(step(&state, &http, &mut Directory::default()).await.unwrap(), expected);
-        }
-        let video = sqlx::query!(
-            "SELECT tags,author,description,context,saved_at,published_at FROM saved_items WHERE user_id=$1",
-            user
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(video.tags.len(), 3);
-        for tag in ["Liked videos", "Research", "Saved Shorts"] {
-            assert!(video.tags.iter().any(|t| t == tag));
-        }
-        assert_eq!(video.author, "Creator");
-        assert_eq!(video.description, "Example");
-        assert!(video.context.is_empty());
-        assert_eq!(video.published_at.unwrap().year(), 2000);
-        assert_eq!(video.saved_at.year(), 2026);
-        // An old browser form cannot enable automatic transcription.
-        let res = call(
-            "POST",
-            "/integrations/youtube/select",
-            &first,
-            format!("generation={}&playlist=LL&playlist=PL1&transcribe=yes", row.generation),
-        )
-        .await
-        .unwrap();
-        assert_eq!(res.status(), 303);
-        assert!(
-            !sqlx::query_scalar!("SELECT transcribe FROM youtube_connections WHERE user_id=$1", user)
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-        );
-        // Previously generated transcripts remain available to their owner.
-        sqlx::query!(
-            "UPDATE youtube_videos SET body=$2 WHERE user_id=$1",
-            user,
-            format!("{} 00:25 saffron", "spoken ".repeat(100))
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let mut query =
-            crate::library::Search { q: "saffron Research".into(), source: "youtube".into(), ..Default::default() };
-        let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
-        assert_eq!(found.items.len(), 1);
-        assert!(found.items[0].content.contains("saffron"));
-        let excerpt = found.items[0].transcript_excerpt.as_ref().unwrap();
-        assert!(excerpt.contains("saffron") && excerpt.len() <= 360);
-        assert!(crate::library::search(&state, Uuid::now_v7(), &query, 10).await.ok().unwrap().items.is_empty());
-        let res = call(
-            "POST",
-            "/library/transcript",
-            &first,
-            "url=https://www.youtube.com/watch?v=video_12345&body=WEBVTT%0Aedited+subtitle".into(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(res.status(), 303);
-        query.q = "edited Creator".into();
-        let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();
-        assert_eq!(found.items[0].transcript_manual, Some(true));
-        let res = call("POST", "/integrations/youtube/disconnect", &first, String::new()).await.unwrap();
-        assert_eq!(res.status(), 303);
-        assert!(statuses(&state, user).await.unwrap().is_empty());
-        assert!(
-            sqlx::query!("SELECT url FROM saved_items WHERE user_id=$1", user)
-                .fetch_all(&pool)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        server.abort();
     }
 }

@@ -131,13 +131,6 @@ async fn google_signup_repeat_login_and_identity_survive_email_changes(pool: PgP
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert!(
-        sqlx::query!("SELECT user_id FROM youtube_connections WHERE user_id=$1", row.id)
-            .fetch_optional(&pool)
-            .await
-            .unwrap()
-            .is_none()
-    );
     assert!(row.passwordless);
     assert!(!row.is_admin);
     assert!(users::verify_credentials(&pool, "google-user@gmail.com", "anything".into()).await.unwrap().is_none());
