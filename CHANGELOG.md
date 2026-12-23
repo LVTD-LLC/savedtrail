@@ -1,5 +1,7 @@
 # Changelog
 
+- The homepage now says what you can import (GitHub stars, Raindrop, X bookmarks and web pages), shows what to ask an AI agent and links to the guides. Its search title and description name those sources.
+
 - Publish a guide to searching within a YouTube playlist, with tests of how many videos the browser can search and steps for copying the list.
 
 - Publish a guide to searching GitHub stars, with tested filters, README search and an export command. Blog posts can now include tables.

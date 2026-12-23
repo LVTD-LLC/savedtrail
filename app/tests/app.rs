@@ -113,6 +113,11 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
     let description = format!("name=\"description\" content=\"{}\"", app::views::SITE_DESCRIPTION);
     assert!(home.contains(&description));
     assert!(home.contains("property=\"og:url\" content=\"http://test.local/\""));
+    #[cfg(all(feature = "blog", feature = "docs", feature = "mcp"))]
+    for path in ["/docs/mcp", "/blog/search-github-stars", "/blog/search-youtube-playlist"] {
+        assert!(home.contains(&format!("href=\"{path}\"")), "homepage must link {path}");
+        assert_eq!(send(&app, get(path, None)).await.0, StatusCode::OK, "{path}");
+    }
     assert!(home.contains("name=\"twitter:card\" content=\"summary_large_image\""));
     let image = home.split("property=\"og:image\" content=\"").nth(1).unwrap().split('"').next().unwrap();
     assert!(image.starts_with("http://test.local/og/index.png?v="));
