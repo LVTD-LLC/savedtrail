@@ -356,10 +356,11 @@ mod tests {
     }
 }
 
-/// Search your bookmarks, newest first. All words must match, in any order.
+/// Search your bookmarks, newest first. YouTube links and imports are excluded.
+/// All words must match, in any order.
 #[utoipa::path(get,path="/items",params(
-    ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, authors, descriptions, project websites, programming languages, licenses, transcripts or context"),
-    ("source"=Option<String>,Query,description="github, raindrop, youtube, x, reddit, chrome or manual"),
+    ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, authors, descriptions, project websites, programming languages, licenses or context"),
+    ("source"=Option<String>,Query,description="github, raindrop, x, reddit, chrome or manual"),
     ("page"=Option<u32>,Query,description="Page starting at 1"),
     ("limit"=Option<u32>,Query,description="1–100 results, default 100")
 ),security(("api_key"=[])),responses((status=200,description="Your links. X-Next-Page is set when more results exist.",body=[crate::library::Item]),(status=400,description="Invalid search")))]
@@ -368,7 +369,7 @@ async fn saved_items(
     ApiUser(user): ApiUser,
     axum::extract::Query(query): axum::extract::Query<crate::library::Search>,
 ) -> Result<Response, ApiError> {
-    let result = crate::library::search(&state, user.id, &query, 100).await?;
+    let result = crate::library::search_for_app(&state, user.id, &query, 100).await?;
     let mut response = axum::Json(result.items).into_response();
     if let Some(next) = result.next_page {
         response.headers_mut().insert("x-next-page", next.into());

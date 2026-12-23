@@ -8,6 +8,8 @@ order = 10
 
 ## Find saved links
 
+The API excludes YouTube links and imports, including bookmarks you also saved from another source. Sign in to [your library](/library) to search them.
+
 Create an [API key](/settings#api-keys) and store it as a secret named `SAVEDTRAIL_API_KEY`. Do not put keys in URLs or client-side code.
 
 ```sh
@@ -15,14 +17,14 @@ curl -i 'https://savedtrail.com/api/v1/items?q=rust&source=github&limit=10&page=
   -H "Authorization: Bearer $SAVEDTRAIL_API_KEY"
 ```
 
-The response is a JSON array, newest first. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags, folder names and playlist names. Personal notes go in `context`. The saved text goes in `content`.
+The response is a JSON array, newest first. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags and folder names. Personal notes go in `context`. The saved text goes in `content`.
 
 Extension X imports only appear once `x_status` is `ready`. For other links it is null. The worker adds public text, available native X articles and image descriptions to `content`. The `x_media` array holds external attachment links.
 
 Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
 
-- **q** — All words must match across bookmark fields, save and publication dates, GitHub metadata or transcripts, ignoring case. Omit for recent links.
-- **source** — `github`, `raindrop`, `youtube`, `x`, `reddit`, `chrome` or `manual`. Omit for all sources.
+- **q** — All words must match across bookmark fields, save and publication dates or GitHub metadata, ignoring case. Omit for recent links.
+- **source** — `github`, `raindrop`, `x`, `reddit`, `chrome` or `manual`. Omit to search all supported sources.
 - **limit** — 1 to 100. Defaults to 100.
 - **page** — Starts at 1. If the response includes `X-Next-Page`, use that number with the same filters and limit.
 

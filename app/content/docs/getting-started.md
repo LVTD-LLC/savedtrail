@@ -18,4 +18,4 @@ Search for a domain or a few words from the title. Choose a source to narrow the
 
 To search on GitHub itself, see [how to search your GitHub stars](/blog/search-github-stars). For YouTube, see [how to search within a YouTube playlist](/blog/search-youtube-playlist).
 
-To search from your assistant, open [Integrations](/integrations#agents) and copy the MCP server URL. Follow the [MCP guide](/docs/mcp) or [use the API](/docs/api).
+Only the website can search your YouTube links and imports. To search other bookmarks from your assistant, open [Integrations](/integrations#agents) and copy the MCP server URL. Follow the [MCP guide](/docs/mcp) or [use the API](/docs/api).

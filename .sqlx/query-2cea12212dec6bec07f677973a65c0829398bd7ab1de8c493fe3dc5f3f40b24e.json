@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT transcribe FROM youtube_connections WHERE user_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "transcribe",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "youtube_connections",
+            "name": "transcribe"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2cea12212dec6bec07f677973a65c0829398bd7ab1de8c493fe3dc5f3f40b24e"
+}

@@ -221,7 +221,7 @@ fn api_keys_panel(view: &View<'_>) -> Markup {
         section class="panel" id="api-keys" aria-labelledby="api-keys-heading" {
             (panel_head("api-keys-heading", "API keys", "For scripts, other apps and coding agents."))
             p class="muted" {
-                "Interact with this platform from scripts and other apps through its API. A key has the same access as your account, so keep it secret. Revoking a key takes effect immediately."
+                "A key lets an app read your account details and search your bookmarks. It cannot access YouTube links or imports. Keep your key secret. Revoking a key takes effect immediately."
                 @if cfg!(feature = "docs") { " See the " a href="/docs/api" { "API guide" } "." }
                 @if cfg!(all(feature = "docs", feature = "mcp")) { " The same keys connect coding agents to the " a href="/docs/mcp" { "MCP server" } "." }
             }
@@ -286,7 +286,7 @@ fn connected_apps_panel(view: &View<'_>) -> Markup {
         section class="panel" id="connected-apps" aria-labelledby="connected-apps-heading" {
             (panel_head("connected-apps-heading", "Connected apps", "Agents and applications you signed in to with this account."))
             p class="muted" {
-                "Applications that support OAuth, such as hosted AI assistants, connect with a sign-in and your approval instead of a key. Each has the same access as your account. Disconnecting takes effect immediately."
+                "Applications that support OAuth, such as hosted AI assistants, connect with a sign-in and your approval instead of a key. These apps cannot access YouTube links or imports. Disconnecting takes effect immediately."
                 @if cfg!(all(feature = "docs", feature = "mcp")) { " See the " a href="/docs/mcp" { "MCP server guide" } "." }
             }
             @if view.grants.is_empty() {

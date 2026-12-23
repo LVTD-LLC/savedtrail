@@ -1036,12 +1036,6 @@ mod youtube_tests {
                 Json(json!({"access_token":"first","refresh_token":"renew","expires_in":30}))
             }
         }))
-         .route("/generate",post(|headers:axum::http::HeaderMap,Json(data):Json<Value>|async move{
-            assert_eq!(headers["x-goog-api-key"],"test-key");
-            assert!(headers.get(header::AUTHORIZATION).is_none());
-            assert_eq!(data["contents"][0]["parts"][0]["file_data"]["file_uri"],"https://www.youtube.com/watch?v=video_12345");
-            Json(json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json!({"transcript":format!("{} 00:25 saffron", "spoken ".repeat(100))}).to_string()}]}}]}))
-        }))
         .route("/playlists",get(||async{Json(json!({"items":[{"id":"PL1","snippet":{"title":"Research"}}]}))}))
         .route("/videos",get(|headers:axum::http::HeaderMap,axum::extract::Query(q):axum::extract::Query<HashMap<String,String>>|async move{
             assert_eq!(headers[header::AUTHORIZATION],"Bearer second");
@@ -1088,8 +1082,6 @@ mod youtube_tests {
         );
         drop(r);
         std::sync::Arc::get_mut(&mut state).unwrap().youtube = Some(client);
-        std::sync::Arc::get_mut(&mut state).unwrap().transcript =
-            Some(crate::transcript::Client::new("test-key".into(), format!("http://{addr}/generate")).unwrap());
         let app = crate::routes::router(state.clone());
         let user = Uuid::now_v7();
         sqlx::query!("INSERT INTO users (id,email,password_hash) VALUES ($1,'yt@example.com','unused')", user)
@@ -1188,8 +1180,7 @@ mod youtube_tests {
         assert!(video.context.is_empty());
         assert_eq!(video.published_at.unwrap().year(), 2000);
         assert_eq!(video.saved_at.year(), 2026);
-        let model = state.transcript.as_ref().unwrap();
-        assert!(!model.step(&pool).await.unwrap());
+        // An old browser form cannot enable automatic transcription.
         let res = call(
             "POST",
             "/integrations/youtube/select",
@@ -1199,8 +1190,21 @@ mod youtube_tests {
         .await
         .unwrap();
         assert_eq!(res.status(), 303);
-        assert!(model.step(&pool).await.unwrap());
-        assert!(!model.step(&pool).await.unwrap());
+        assert!(
+            !sqlx::query_scalar!("SELECT transcribe FROM youtube_connections WHERE user_id=$1", user)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        );
+        // Previously generated transcripts remain available to their owner.
+        sqlx::query!(
+            "UPDATE youtube_videos SET body=$2 WHERE user_id=$1",
+            user,
+            format!("{} 00:25 saffron", "spoken ".repeat(100))
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let mut query =
             crate::library::Search { q: "saffron Research".into(), source: "youtube".into(), ..Default::default() };
         let found = crate::library::search(&state, user, &query, 10).await.ok().unwrap();

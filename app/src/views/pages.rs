@@ -5,7 +5,7 @@ pub fn home() -> Markup {
         section class="hero screen" {
             h1 { "Find it again." br; span class="screen-title-soft" { "Wherever you saved it." } }
             p class="lede" {
-                "Keep links in one private library and search them yourself or with your AI agent."
+                "Search your saved links in one private library. Find a page by its title, a tag or a word you remember."
             }
             div class="cta" {
                 @if cfg!(feature = "auth") {
@@ -25,11 +25,19 @@ pub fn home() -> Markup {
                 " then checks for new ones every day. The Chrome extension imports your X bookmarks and saves the page you’re reading."
             }
         }
+        @if cfg!(feature = "auth") {
+            section class="screen" {
+                h2 class="screen-title" { "Search your YouTube playlists." }
+                p class="screen-sub" {
+                    "Sign in here to search your YouTube links and imports by title, channel or playlist. Connected apps and AI agents cannot access them."
+                }
+            }
+        }
         @if cfg!(feature = "mcp") {
             section class="screen" {
                 h2 class="screen-title" { "Ask your AI agent." br; span class="screen-title-soft" { "Get the link back." } }
                 p class="screen-sub" {
-                    "Try “What was that Rust database I starred?” Your agent can search your library, but it can’t change your bookmarks."
+                    "Try “What was that Rust database I starred?” Your agent can find links but cannot change your bookmarks."
                 }
                 @if cfg!(feature = "docs") {
                     p class="screen-sub" { a href="/docs/mcp" { "Connect an agent to your bookmarks" } }

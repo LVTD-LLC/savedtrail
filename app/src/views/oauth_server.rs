@@ -18,7 +18,7 @@ pub fn consent(authorization: &Authorization, user: &User) -> Markup {
                     }
                 }
                 ul class="oauth-access" {
-                    li { "It will be able to do what you can do: the API and its tools act as your account." }
+                    li { "This app can read your account details and search your bookmarks. It cannot access YouTube links or imports." }
                     li { "You can disconnect it at any time from " a href="/settings#connected-apps" { "Settings" } ". It also lapses after 30 days without use." }
                 }
                 @if let Some(from) = from {

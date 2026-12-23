@@ -176,6 +176,12 @@ async fn legal_pages_render_and_list_only_enabled_services(pool: PgPool) {
     let (_, _, terms) = send(&app, get("/terms", None)).await;
     assert_eq!(terms.contains("billed in advance through Stripe"), cfg!(feature = "stripe"));
     let (_, _, privacy) = send(&app, get("/privacy", None)).await;
+    #[cfg(feature = "auth")]
+    {
+        assert!(home.contains("YouTube links and imports") && home.contains("AI agents cannot access them"));
+        assert!(privacy.contains("read-only access through YouTube API Services"));
+        assert!(privacy.contains("API and MCP server exclude YouTube links and imports"));
+    }
     assert_eq!(privacy.contains("<strong>Mailgun</strong>"), cfg!(feature = "auth"));
     assert_eq!(privacy.contains("<strong>Google</strong>"), cfg!(feature = "google"));
     assert_eq!(privacy.contains("<strong>GitHub</strong>"), cfg!(feature = "github"));
@@ -1742,6 +1748,104 @@ async fn mcp_route_and_settings_link_follow_the_feature(pool: PgPool) {
     assert_eq!(settings.contains("href=\"/docs/mcp\""), enabled && cfg!(feature = "docs"));
 }
 
+#[cfg(feature = "api")]
+#[sqlx::test(migrations = "../migrations")]
+async fn youtube_is_visible_only_in_the_signed_in_library(pool: PgPool) {
+    let (user, cookie) = settings_user(&pool, "library@example.com").await;
+    let app = app(pool.clone());
+    let (_, _, page) = send(&app, form("/settings", "action=create_api_key&name=reader", Some(&cookie))).await;
+    let key = new_key(&page);
+    // Include a mixed bookmark, a legacy origin without a video row, and a
+    // retained link that no longer has a YouTube source after disconnect.
+    sqlx::query!(
+        "INSERT INTO saved_items(user_id,url,title,source,saved_at) VALUES
+        ($1,'https://example.com/','Public example','Manual',now()-interval '1 day'),
+        ($1,'https://www.youtube.com/watch?v=video_12345','Private title','YouTube',now()),
+        ($1,'https://example.com/shared','Private merged title','Manual',now()),
+        ($1,'https://example.com/legacy','Private legacy title','Chrome',now()),
+        ($1,'https://youtu.be/video_12345','Private retained link','Manual',now())",
+        user.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO youtube_connections(user_id,sealed,expires_at,choices,generation)
+        VALUES ($1,'fake',now(),'{}',gen_random_uuid())",
+        user.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO youtube_videos(user_id,url,body) VALUES ($1,'https://example.com/shared','Private saffron transcript')",
+        user.id
+    ).execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO save_origins(user_id,url,source,external_id,saved_at) VALUES
+        ($1,'https://example.com/legacy','YouTube','PL:legacy',now()),
+        ($1,'https://example.com/shared','Raindrop','12',now())",
+        user.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (status, _, page) = send(&app, get("/library?source=youtube", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Private title") && page.contains("Private legacy title"));
+    let (_, _, page) = send(&app, get("/library?q=saffron", Some(&cookie))).await;
+    assert!(page.contains("Private merged title") && page.contains("Private saffron transcript"));
+    let capture = "url=https://www.youtube.com/watch?v=video_12345&title=Captured";
+    let (status, _, body) = send(&app, form("/library/capture/content", capture, Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Captured") && !body.contains("Private"));
+
+    for query in ["", "?limit=1", "?source=manual"] {
+        let (status, headers, body) = send(&app, bearer(&format!("/api/v1/items{query}"), Some(&key))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!headers.contains_key("x-next-page"));
+        let items: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["title"], "Public example");
+        assert!(!body.contains("transcript"));
+    }
+    for query in ["q=saffron", "q=private", "source=raindrop", "source=chrome", "page=2&limit=1"] {
+        let (status, _, body) = send(&app, bearer(&format!("/api/v1/items?{query}"), Some(&key))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "[]");
+    }
+    let (status, _, _) = send(&app, bearer("/api/v1/items?source=YouTube", Some(&key))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, _, spec) = send(&app, get("/openapi.json", None)).await;
+    assert!(!spec.contains("transcript") && !spec.contains("raindrop, youtube"));
+
+    #[cfg(feature = "mcp")]
+    {
+        use serde_json::json;
+        for args in [json!({"limit":1}), json!({"q":"saffron"}), json!({"source":"youtube"})] {
+            let rpc = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"search_saved_items","arguments":args}});
+            let (status, _, body) = send(&app, mcp(Some(&key), &rpc.to_string())).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(!body.contains("Private") && !body.contains("transcript"));
+            let response: serde_json::Value = serde_json::from_str(&body).unwrap();
+            let result = &response["result"];
+            if args.get("source").is_some() {
+                assert_eq!(result["isError"], true);
+            } else {
+                let output = &result["structuredContent"];
+                assert_eq!(output["next_page"], serde_json::Value::Null);
+                if args.get("q").is_some() {
+                    assert_eq!(output["items"], json!([]));
+                } else {
+                    assert_eq!(output["items"][0]["title"], "Public example");
+                }
+            }
+        }
+    }
+}
+
 #[cfg(feature = "mcp")]
 #[sqlx::test(migrations = "../migrations")]
 async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
@@ -1780,6 +1884,8 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["get_account", "search_saved_items"]);
+    let sources = &tools["result"]["tools"][1]["inputSchema"]["properties"]["source"]["enum"];
+    assert!(!sources.as_array().unwrap().iter().any(|source| source == "youtube"));
     let (_, other_cookie) = settings_user(&pool, "another@example.com").await;
     for (session, title) in [(&cookie, "Mine"), (&other_cookie, "Theirs")] {
         let body = format!("title={title}&url=https://example.com&context=conference-{title}");

@@ -20,4 +20,4 @@ Disconnecting GitHub or Raindrop keeps your imported links and tags. Disconnecti
 
 ## Search from an agent
 
-Connect your agent to [SavedTrail MCP](/docs/mcp) and call `search_saved_items` with a `q` string. For the JSON API, send a bearer token to `GET /api/v1/items?q=rust`. Both surfaces return only the key owner's bookmarks.
+Connect your agent to [SavedTrail MCP](/docs/mcp) and call `search_saved_items` with a `q` string. For the JSON API, send a bearer token to `GET /api/v1/items?q=rust`. Both tools search only your bookmarks. To search YouTube links and imports, sign in to [your library](/library) on the website.
