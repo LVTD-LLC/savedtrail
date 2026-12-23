@@ -118,13 +118,14 @@ fn render_all(pages: Vec<Page>) -> Result<Cards> {
 fn render(page: &Page) -> Result<(String, Image)> {
     let card =
         Card { site_name: SITE_NAME, label: &page.label, title: &page.title, description: Some(&page.description) };
-    let png = if page.path == "/" {
-        include_bytes!("../assets/og-image.png").to_vec()
+    // The homepage uses the drawn picture, whose words differ from the page title.
+    let (png, alt) = if page.path == "/" {
+        (include_bytes!("../assets/og-image.png").to_vec(), crate::views::OG_IMAGE_ALT.to_owned())
     } else {
-        app_core::og::render(&card, &THEME)?
+        (app_core::og::render(&card, &THEME)?, page.title.clone())
     };
     let version = Sha256::digest(&png)[..6].iter().map(|b| format!("{b:02x}")).collect();
-    let image = Image { png: png.into(), version, alt: page.title.clone() };
+    let image = Image { png: png.into(), version, alt };
     Ok((page.path.clone(), image))
 }
 

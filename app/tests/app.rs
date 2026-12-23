@@ -119,6 +119,8 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
         assert_eq!(send(&app, get(path, None)).await.0, StatusCode::OK, "{path}");
     }
     assert!(home.contains("name=\"twitter:card\" content=\"summary_large_image\""));
+    let alt = format!("property=\"og:image:alt\" content=\"{}\"", app::views::OG_IMAGE_ALT);
+    assert!(home.contains(&alt), "homepage card alt must describe the drawn picture");
     let image = home.split("property=\"og:image\" content=\"").nth(1).unwrap().split('"').next().unwrap();
     assert!(image.starts_with("http://test.local/og/index.png?v="));
     assert!(home.contains("mediakit/apple-touch-icon.png?v="));

@@ -1,5 +1,7 @@
 # Changelog
 
+- The homepage preview image has alt text that matches the words in the picture again.
+
 - The homepage now says what you can import (GitHub stars, Raindrop, X bookmarks and web pages), shows what to ask an AI agent and links to the guides. Its search title and description name those sources.
 
 - Publish a guide to searching within a YouTube playlist, with tests of how many videos the browser can search and steps for copying the list.

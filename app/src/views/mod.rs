@@ -29,7 +29,7 @@ pub const HOME_TITLE: &str = "Search your bookmarks in one place";
 /// Search and link-preview summary for pages that do not pass their own description.
 pub const SITE_DESCRIPTION: &str = "Search your GitHub stars, Raindrop and X bookmarks and saved pages in one private library, from your browser or your AI agent.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
-const OG_IMAGE_ALT: &str = "Find your saved links";
+pub const OG_IMAGE_ALT: &str = "Find your saved links";
 
 /// `08 Oct 2026`, for account and key listings.
 pub fn short_date(t: time::OffsetDateTime) -> String {
