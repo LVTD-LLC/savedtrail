@@ -83,10 +83,10 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. All words must match across title, URL, imported content, source, date, tags, author, description, project websites, programming languages, licenses, transcripts, or personal context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. YouTube links and imports are excluded. All words must match across title, URL, imported content, source, date, tags, author, description, project websites, programming languages, licenses or personal context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
-                "source":{"type":"string","enum":["github","raindrop","youtube","x","reddit","chrome","manual"]},
+                "source":{"type":"string","enum":["github","raindrop","x","reddit","chrome","manual"]},
                 "limit":{"type":"integer","minimum":1,"maximum":100,"default":10},
                 "page":{"type":"integer","minimum":1,"default":1}
             }},
@@ -114,7 +114,7 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                     "Use q and source strings, and integer page and limit.",
                 )
             })?;
-            let mut result = crate::library::search(state, user.id, &query, 10).await?;
+            let mut result = crate::library::search_for_app(state, user.id, &query, 10).await?;
             let mut text = format!("{} bookmarks on page {}.", result.items.len(), result.page);
             for item in &mut result.items {
                 use std::fmt::Write;
@@ -141,9 +141,6 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                 }
                 if !item.context.is_empty() {
                     let _ = write!(text, "\nContext: {}", item.context);
-                }
-                if let Some(excerpt) = item.transcript_excerpt.as_ref().filter(|s| !s.is_empty()) {
-                    let _ = write!(text, "\nTranscript excerpt: {excerpt}");
                 }
                 for origin in item.origins.iter() {
                     let _ = write!(text, "\n{} · {}", origin.source, origin.saved_at);

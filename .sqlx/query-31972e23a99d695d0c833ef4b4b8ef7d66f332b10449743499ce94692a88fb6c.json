@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO youtube_videos(user_id,url,body) VALUES ($1,'https://example.com/shared','Private saffron transcript')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31972e23a99d695d0c833ef4b4b8ef7d66f332b10449743499ce94692a88fb6c"
+}

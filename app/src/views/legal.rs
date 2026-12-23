@@ -9,7 +9,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
 pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "December 21, 2026";
+pub const UPDATED: &str = "December 23, 2026";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -133,7 +133,7 @@ pub fn privacy() -> Markup {
                     }
                     li {
                         strong { "Browser bookmarks. " }
-                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You and the apps you authorize can search this content. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer. If you turn on bookmark sync in the extension, it sends the address, title, folder names and creation date of each Chrome bookmark and keeps them up to date until you turn sync off. Imported links stay in your library. If you start a Reddit import in the extension, it reads your saved list with your Reddit sign-in and sends each saved post’s or comment’s link, title, text, author, community and date, and the top comments under each saved post with their authors. We never receive your Reddit password or cookies."
+                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You can search this content. Apps you authorize can search saved pages except for YouTube links and imports. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer. If you turn on bookmark sync in the extension, it sends the address, title, folder names and creation date of each Chrome bookmark and keeps them up to date until you turn sync off. Imported links stay in your library. If you start a Reddit import in the extension, it reads your saved list with your Reddit sign-in and sends each saved post’s or comment’s link, title, text, author, community and date, and the top comments under each saved post with their authors. We never receive your Reddit password or cookies."
                     }
                 }
                 @if cfg!(feature = "api") {
@@ -162,9 +162,14 @@ pub fn privacy() -> Markup {
                     }
                 }
             }
-            h2 { "YouTube imports" }
-            p { "Google sign-in does not connect YouTube. When you choose Connect YouTube, we use YouTube API Services to list your playlists. We encrypt access and refresh tokens and sync selected playlists and likes daily. Video links, titles, descriptions, channel names, playlist names and dates are searchable in your library and by clients you authorize via API or MCP." }
-            p { "Pasted transcripts are searchable. With your separate permission, we send public video URLs to Google Gemini to generate searchable transcripts. Your playlist names and OAuth credentials are not sent to Gemini. Search results can include transcript excerpts. Disable transcription and sync to remove automatic transcripts. Disconnect in Integrations to erase the grant and YouTube data. Links saved separately or with your own notes remain. We remove connections without a successful sync for six days. You can also revoke access in " a href="https://myaccount.google.com/connections" {"Google settings"} ". See the " a href="https://policies.google.com/privacy" {"Google Privacy Policy"} "." }
+            @if cfg!(feature = "auth") {
+                h2 { "YouTube imports" }
+                p { "Signing in with Google does not connect YouTube. When you connect YouTube, we request read-only access through YouTube API Services. We list your playlists. Each day we check the playlists and liked videos you selected. We cannot upload videos, post comments or change your YouTube account." }
+                p { "We encrypt your access and refresh tokens. We store video links, titles, descriptions, channel names, playlist names and dates so you can search them when you sign in to this website." }
+                p { "Our API and MCP server exclude YouTube links and imports. Connected apps and AI agents cannot search or read them. This includes the entire bookmark if you also saved the link from another source." }
+                p { "We no longer send video links to Google Gemini for transcription. You can search, replace or remove existing transcripts and paste your own on this website." }
+                p { "Disconnect YouTube in Integrations to delete the stored tokens and imported YouTube data. Links you saved separately or marked with notes or tags can stay in your library. We remove the connection after six days without a successful sync. You can also revoke access in " a href="https://myaccount.google.com/connections" {"Google settings"} ". See the " a href="https://policies.google.com/privacy" {"Google Privacy Policy"} "." }
+            }
             h2 { "Who processes it" }
             p { "We share data only with the services that run " (super::SITE_NAME) ":" }
             ul {

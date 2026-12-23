@@ -39,7 +39,7 @@ app/                 The product. Edit freely.
   src/social_login.rs  optional sign-in providers: sign-up/sign-in, linking from settings, session-bound confirmation
     social_login/google.rs  Google client: authorization URL, code exchange, cached ID-token verification
     social_login/github.rs  GitHub client: OAuth App code exchange, user id and primary email, token revocation
-  src/transcript.rs   optional opt-in public YouTube transcription via GEMINI_API_KEY
+  src/transcript.rs   website-only transcript editing and timestamp links
   src/grant.rs, youtube.rs   encrypted import grants and explicit YouTube playlist sync (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)
   src/x_posts.rs       extension X post capture and queued public FxTwitter lookups by ID
   src/browser_bookmarks.rs  Chrome bookmark batches from the extension: links, folder tags and save dates
@@ -561,7 +561,9 @@ never authenticate the API and no CORS headers are sent. Handlers return
 `Result<_, ApiError>`, a JSON mirror of `AppError` that keeps error reporting
 in one place. Two endpoints ship with every project: `GET /api/v1` (public
 service info) and `GET /api/v1/me`. Product endpoints go in the same router;
-scope their queries by the key owner's id.
+scope their queries by the key owner's id. API and MCP bookmark queries use
+`library::search_for_app`. YouTube links, imports, merged bookmarks with YouTube
+data and transcripts are private to the signed-in website.
 
 The API documents itself with `utoipa` (optional dependencies of the `api`
 feature). Every endpoint is registered in `api::documented_routes` with

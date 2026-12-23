@@ -16,13 +16,15 @@ For a client without OAuth, create an [API key](/settings#api-keys) and configur
 
 ## Search bookmarks
 
+AI agents cannot access YouTube links or imports through MCP. This includes bookmarks you also saved from another source. Sign in to [your library](/library) to search them.
+
 Call `search_saved_items`. No arguments returns the ten most recent saves. For a targeted search:
 
 ```json
 {"q":"rust database","source":"github","limit":10,"page":1}
 ```
 
-All words must appear somewhere in the title, URL, source, save or publication date, tags, author, description, project websites, programming languages, licenses, imported text, transcripts or personal context, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search everything or choose `github`, `raindrop`, `youtube`, `x`, `reddit`, `chrome` or `manual`.
+All words must appear somewhere in the title, URL, source, save or publication date, tags, author, description, project websites, programming languages, licenses, imported text or personal context, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search all supported sources or choose `github`, `raindrop`, `x`, `reddit`, `chrome` or `manual`.
 
 Each match includes the title, original URL, source, author, description, combined `tags`, personal `context`, a preview of imported `content`, and save, publication and update times. The `origins` list gives each import’s source and save time, plus any GitHub website, language and license. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
 
@@ -30,4 +32,4 @@ For GitHub's own filters, see [how to search your GitHub stars](/blog/search-git
 
 ## Access and privacy
 
-Both tools are read-only. The agent can search all your imported bookmarks and use `get_account` to read your account details. It cannot change bookmarks or read your Raindrop credentials. Only connect agents you trust. Revoke a connection in [Connected apps](/settings#connected-apps) or revoke the corresponding API key.
+Both tools are read-only. The agent can search supported bookmarks and use `get_account` to read your account details. It cannot change bookmarks or read your Raindrop credentials. Only connect agents you trust. Revoke a connection in [Connected apps](/settings#connected-apps) or revoke the corresponding API key.

@@ -117,8 +117,6 @@ pub struct AppState {
     #[cfg(feature = "auth")]
     pub youtube: Option<grant::Client>,
     #[cfg(feature = "auth")]
-    pub transcript: Option<transcript::Client>,
-    #[cfg(feature = "auth")]
     pub x_posts: x_posts::Client,
     /// Configured sign-in providers; each stays off until its `{ID}_CLIENT_ID`
     /// and `{ID}_CLIENT_SECRET` are set. See `social_login.rs`.
@@ -301,8 +299,6 @@ pub fn build_configured(
         raindrop: None,
         #[cfg(feature = "auth")]
         youtube: None,
-        #[cfg(feature = "auth")]
-        transcript: None,
         #[cfg(feature = "auth")]
         x_posts: x_posts::Client::new("https://api.fxtwitter.com").expect("build public X client"),
         #[cfg(feature = "social-login")]

@@ -37,8 +37,11 @@ pub struct Item {
     #[serde(skip)]
     #[cfg_attr(feature = "api", schema(ignore))]
     show_content: bool,
-    /// Bounded excerpt, never the entire long transcript in a result list.
+    #[serde(skip)]
+    #[cfg_attr(feature = "api", schema(ignore))]
     pub transcript_excerpt: Option<String>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "api", schema(ignore))]
     pub transcript_manual: Option<bool>,
     /// Text imported from the saved item, independent of the owner's notes.
     pub content: String,
@@ -95,10 +98,33 @@ impl Search {
     }
 }
 
-// One search contract for the browser, REST and MCP. Match words across fields,
-// in any order. Never interpret a user's punctuation as SQL wildcards.
-pub async fn search(state: &SharedState, owner: Uuid, query: &Search, default_limit: u32) -> Result<Results, AppError> {
-    lookup(state, owner, query, default_limit, None).await
+// A disconnect can leave an annotated watch link with a manual source and
+// its original save date. Keep YouTube links private even after that change.
+const YOUTUBE_URL: &str = r"^https?://([^. /]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\.?(:[0-9]+)?(/|$)";
+
+enum Audience {
+    Website,
+    #[cfg(feature = "api")]
+    ConnectedApp,
+}
+
+#[cfg(feature = "api")]
+pub(crate) async fn search_for_app(
+    state: &SharedState,
+    owner: Uuid,
+    query: &Search,
+    default_limit: u32,
+) -> Result<Results, AppError> {
+    lookup(state, owner, query, default_limit, None, Audience::ConnectedApp).await
+}
+
+pub(crate) async fn search(
+    state: &SharedState,
+    owner: Uuid,
+    query: &Search,
+    default_limit: u32,
+) -> Result<Results, AppError> {
+    lookup(state, owner, query, default_limit, None, Audience::Website).await
 }
 
 async fn lookup(
@@ -107,7 +133,9 @@ async fn lookup(
     query: &Search,
     default_limit: u32,
     id: Option<Uuid>,
+    audience: Audience,
 ) -> Result<Results, AppError> {
+    let website = matches!(audience, Audience::Website);
     let limit = query.limit.unwrap_or(default_limit);
     let page = query.page.unwrap_or(1);
     let source = query.source.to_ascii_lowercase();
@@ -117,12 +145,12 @@ async fn lookup(
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
+        || (!website && source == "youtube")
         || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x" | "reddit" | "chrome")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
-            "Use up to 32 words (1024 bytes), source github, raindrop, youtube, x, reddit, chrome or manual, limit 1–100 and page starting at 1."
-                .into(),
+            "Use up to 32 words (1024 bytes), a supported source, limit 1–100 and page starting at 1.".into(),
         ));
     }
     let offset = i64::from(page - 1) * i64::from(limit);
@@ -134,18 +162,24 @@ async fn lookup(
               (SELECT show_bookmark_content FROM users WHERE id=$1) END AS "show_content!",
           x.status AS "x_status?", COALESCE(x.media,'{}') AS "x_media!",
           concat_ws(E'\n\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),
-              (SELECT t.body FROM youtube_videos t WHERE $6 IS NOT NULL AND (t.user_id,t.url)=(i.user_id,i.url))
+              CASE WHEN $6 IS NOT NULL THEN v.body END
           ) AS "content!",
-          (SELECT substring(t.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(t.body),lower(word)),0))
-             FROM unnest($3::text[]) word),1)-100) FOR 360)
-             FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_excerpt,
-          (SELECT t.manual FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)) AS transcript_manual,
+          CASE WHEN v.body IS NOT NULL THEN substring(v.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(v.body),lower(word)),0))
+             FROM unnest($3::text[]) word),1)-100) FOR 360) END AS transcript_excerpt,
+          v.manual AS "transcript_manual?",
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'source',o.source,'saved_at',o.saved_at,
             'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)
+        LEFT JOIN youtube_videos v USING(user_id,url)
         WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')
+          -- An item can contain YouTube fields even when another source saved it first.
+          AND ($7 OR (
+            source <> 'YouTube' AND url !~* $8
+            AND v.user_id IS NULL
+            AND NOT EXISTS (SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND o.source='YouTube')
+          ))
           AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
@@ -154,8 +188,7 @@ async fn lookup(
             WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,
                 published_at::date,array_to_string(tags,' '))), lower(term)) = 0
             AND strpos(lower(content), lower(term)) = 0
-            AND NOT EXISTS (SELECT FROM youtube_videos t WHERE (t.user_id,t.url)=(i.user_id,i.url)
-               AND strpos(lower(t.body),lower(term))>0)
+            AND (v.body IS NULL OR strpos(lower(v.body),lower(term))=0)
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
               AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0
@@ -168,11 +201,13 @@ async fn lookup(
         &terms,
         i64::from(limit) + 1,
         offset,
-        id
+        id,
+        website,
+        YOUTUBE_URL
     )
     .fetch_all(&state.pool)
     .await?;
-    if id.is_none() {
+    if website && id.is_none() {
         for item in &mut items {
             if let Some(excerpt) = &item.transcript_excerpt {
                 if !item.content.is_empty() {
@@ -269,9 +304,10 @@ pub async fn capture(
     }
     // A repeat backfill can correct an import-time timestamp. A later
     // capture or an edit without a date must never move a bookmark forward.
+    // A repeat capture must never return the title from a YouTube import.
     let item = sqlx::query_as!(
         Details,
-        "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)
+        r#"INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)
          VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()),capture_author($2),$9)
          ON CONFLICT(user_id,url) DO UPDATE SET
          source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,
@@ -283,7 +319,7 @@ pub async fn capture(
          content=CASE WHEN ($10 AND saved_items.source='Manual' AND EXCLUDED.source='Manual' AND EXCLUDED.content<>'')
                         OR char_length(EXCLUDED.content) >= char_length(saved_items.content)
                       THEN EXCLUDED.content ELSE saved_items.content END
-         RETURNING title, context",
+         RETURNING CASE WHEN source='YouTube' OR url ~* $11 THEN $3 ELSE title END AS "title!", context"#,
         user.id,
         url.as_str(),
         title,
@@ -293,7 +329,8 @@ pub async fn capture(
         content,
         input.saved_at,
         input.published_at,
-        input.page_markdown
+        input.page_markdown,
+        YOUTUBE_URL
     )
     .fetch_one(&state.pool)
     .await?;
@@ -436,7 +473,7 @@ pub async fn detail(
     CurrentUser(user): CurrentUser,
     axum::extract::Path(id): axum::extract::Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let item = lookup(&state, user.id, &Search::default(), 1, Some(id))
+    let item = lookup(&state, user.id, &Search::default(), 1, Some(id), Audience::Website)
         .await?
         .items
         .pop()
@@ -814,7 +851,7 @@ pub async fn integrations(
             @if cfg!(feature="api"){
                 section id="agents" {
                     h2 { "Agent access" }
-                    p { "Ask your agent to find a link by topic, domain or source." }
+                    p { "Ask your agent to find a link by topic, domain or source. Agents and the API cannot access YouTube links or imports." }
                     @if cfg!(feature="mcp"){
                         div class="connection" {
                             div { h3 { "MCP" } p { "Paste the setup prompt into your agent, then approve sign-in with SavedTrail." } }

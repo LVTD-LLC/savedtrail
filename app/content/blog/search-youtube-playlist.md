@@ -88,7 +88,7 @@ Two limits are worth knowing:
 
 `Ctrl+F` is enough when you know which playlist to open. It gets slow when the video could be in any of ten.
 
-We make SavedTrail for that case. After you [create an account](/sign-up), connect YouTube in Integrations and choose from the playlists you created and your Liked videos. One search then covers titles, descriptions, channel names and playlist names. It checks for new videos every day. GitHub stars and Raindrop bookmarks can go in the same library, and you can [connect an AI agent](/docs/mcp) to search it for you.
+We make SavedTrail for that case. After you [create an account](/sign-up), connect YouTube in Integrations and choose from the playlists you created and your Liked videos. One search then covers titles, descriptions, channel names and playlist names. It checks for new videos every day. Sign in to the website to search your YouTube links and imports. Connected apps and AI agents cannot access them through the API or MCP.
 
 SavedTrail can't import Watch Later, and it skips videos that are already private or deleted. It matches words, not meaning.
 

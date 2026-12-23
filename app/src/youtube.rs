@@ -258,10 +258,9 @@ pub async fn panel(
     status: Option<&crate::sync::Status>,
     notice: Option<&str>,
 ) -> Result<Markup, AppError> {
-    let connection =
-        sqlx::query!("SELECT choices,selected,generation,transcribe FROM youtube_connections WHERE user_id=$1", user)
-            .fetch_optional(&state.pool)
-            .await?;
+    let connection = sqlx::query!("SELECT choices,selected,generation FROM youtube_connections WHERE user_id=$1", user)
+        .fetch_optional(&state.pool)
+        .await?;
     Ok(html! {
         @if let Some((partial,reason))=notice.and_then(shorts_notice){
             div class="alert" role="alert" {
@@ -278,6 +277,10 @@ pub async fn panel(
                 h2 { "YouTube" }
                 p { @if let Some(row)=status { (row.label()) }
                     @else { "Sync playlists and liked videos daily. Watch Later isn’t available." }
+                }
+                p { "Search YouTube imports only on this website. Connected apps and AI agents cannot access them." }
+                @if connection.is_some() {
+                    p { "Automatic transcription has stopped. You can still add, edit and remove transcripts. " a href="/privacy" { "Privacy policy" } }
                 }
             }
             div class="source-actions" {
@@ -300,9 +303,6 @@ pub async fn panel(
                             @for (id,title) in serde_json::from_str::<Choices>(&row.choices)?.into_iter().filter(|(id,_)|id!=SHORTS) {
                                 div {label {input type="checkbox" name="playlist" value=(id) checked[row.selected.contains(&id)]; " " (title)}}
                             }
-                        }
-                        @if state.transcript.is_some(){
-                            label {input type="checkbox" name="transcribe" value="yes" checked[row.transcribe]; "Transcribe public videos I have permission to process. Send video URLs to Google Gemini. AI transcripts may contain errors. Uncheck and sync to erase automatic transcripts."}
                         }
                         button class="btn btn-primary" {"Sync selected playlists"}
                     }
@@ -343,23 +343,9 @@ pub async fn select(
         }
         return Err(AppError::Status(StatusCode::UNPROCESSABLE_ENTITY, "Select at least one playlist.".into()));
     }
-    let transcribe = state.transcript.is_some() && form.iter().any(|(k, v)| k == "transcribe" && v == "yes");
-    if !transcribe {
-        sqlx::query!(
-            "UPDATE youtube_videos SET body=NULL,attempts=0,lease=NULL WHERE user_id=$1 AND NOT manual",
-            user.id
-        )
+    sqlx::query!("UPDATE youtube_connections SET selected=$2,transcribe=false WHERE user_id=$1", user.id, &selected)
         .execute(&mut *tx)
         .await?;
-    }
-    sqlx::query!(
-        "UPDATE youtube_connections SET selected=$2,transcribe=$3 WHERE user_id=$1",
-        user.id,
-        &selected,
-        transcribe
-    )
-    .execute(&mut *tx)
-    .await?;
     sqlx::query!("INSERT INTO source_syncs(user_id,source,youtube_owner) VALUES ($1,'YouTube',$1)
        ON CONFLICT(user_id,source) DO UPDATE SET lease=NULL,page_no=1,pending_head=NULL,due_at=now(),failure=NULL,last_success=NULL",user.id).execute(&mut *tx).await?;
     tx.commit().await?;

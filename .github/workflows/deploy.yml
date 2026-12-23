@@ -48,8 +48,6 @@ on:
         required: false
       YOUTUBE_CLIENT_SECRET:
         required: false
-      GEMINI_API_KEY:
-        required: false
       ST_GITHUB_CLIENT_ID:
         required: true
       ST_GITHUB_CLIENT_SECRET:
@@ -133,7 +131,6 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
         run: |
@@ -157,7 +154,6 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
         run: kamal lock release || true
