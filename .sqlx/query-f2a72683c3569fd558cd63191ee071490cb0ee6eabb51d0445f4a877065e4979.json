@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_syncs(user_id,source,youtube_owner,lease) VALUES ($1,'YouTube',$1,gen_random_uuid())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2a72683c3569fd558cd63191ee071490cb0ee6eabb51d0445f4a877065e4979"
+}

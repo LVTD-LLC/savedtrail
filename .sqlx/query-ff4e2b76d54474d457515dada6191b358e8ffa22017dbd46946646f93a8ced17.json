@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO youtube_flows(session_hash,state_hash) SELECT token_hash,'pending' FROM sessions WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff4e2b76d54474d457515dada6191b358e8ffa22017dbd46946646f93a8ced17"
+}

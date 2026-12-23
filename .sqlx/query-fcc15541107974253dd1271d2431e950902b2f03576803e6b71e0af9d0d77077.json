@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO save_origins(user_id,url,source,external_id,saved_at)\n         SELECT user_id,url,'YouTube','PL:video',now() FROM saved_items WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcc15541107974253dd1271d2431e950902b2f03576803e6b71e0af9d0d77077"
+}

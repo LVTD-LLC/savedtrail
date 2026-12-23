@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"search_saved_items","title":"Search bookmarks",
-            "description":"Find personal bookmarks and GitHub stars. YouTube links and imports are excluded. All words must match across title, URL, imported content, source, date, tags, author, description, project websites, programming languages, licenses or personal context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
+            "description":"Find personal bookmarks and GitHub stars. YouTube links are excluded. All words must match across title, URL, imported content, source, date, tags, author, description, project websites, programming languages, licenses or personal context, in any order. Imported content is previewed up to 500 characters. Omit q for recent links. Try fewer words if empty. Follow next_page with the same filters.",
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{
                 "q":{"type":"string","description":"Keywords or domain, e.g. rust database"},
                 "source":{"type":"string","enum":["github","raindrop","x","reddit","chrome","manual"]},

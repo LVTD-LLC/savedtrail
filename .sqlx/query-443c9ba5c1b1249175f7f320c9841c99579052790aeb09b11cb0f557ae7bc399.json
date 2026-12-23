@@ -1,28 +1,26 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT url FROM saved_items WHERE user_id=$1",
+  "query": "SELECT source FROM source_syncs",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "url",
+        "name": "source",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "saved_items",
-            "name": "url"
+            "table": "source_syncs",
+            "name": "source"
           }
         }
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false
     ]
   },
-  "hash": "67812ce6ef8ae13c07d2eedd30b0fc1e79c792af315c3c08b01f84196165aed0"
+  "hash": "443c9ba5c1b1249175f7f320c9841c99579052790aeb09b11cb0f557ae7bc399"
 }

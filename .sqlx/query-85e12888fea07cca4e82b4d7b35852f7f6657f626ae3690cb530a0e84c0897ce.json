@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items i SET\n                        tags=bookmark_tags(i.tags || $3::text[]),\n                        author=COALESCE(NULLIF(i.author,''),$4),\n                        description=COALESCE(NULLIF(i.description,''),$5),\n                        published_at=COALESCE(i.published_at,$6),\n                        content=COALESCE(NULLIF(i.content,''),$8),\n                        context=CASE WHEN i.context='' AND $7<>'' AND NOT EXISTS\n                            (SELECT FROM save_origins o WHERE (o.user_id,o.url,o.source)=($1,$2,'Raindrop'))\n                            THEN $7 ELSE i.context END\n                    WHERE (i.user_id,i.url)=($1,$2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "85e12888fea07cca4e82b4d7b35852f7f6657f626ae3690cb530a0e84c0897ce"
+}

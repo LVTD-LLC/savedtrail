@@ -704,16 +704,15 @@ Integrations for status. Existing Raindrop grants are scheduled by migration
 
 ### Bookmark fields
 
-`saved_items` has one row per owner and URL. Imports merge tags, GitHub topics,
-Raindrop folder names and YouTube playlist names into `tags` case-insensitively.
+`saved_items` has one row per owner and URL. Imports merge tags, GitHub topics
+and Raindrop folder names into `tags` case-insensitively.
 The first spelling wins. Users edit tags one per line. Raindrop notes seed
 empty `context` on first import. Source text belongs in `content`, summaries in
 `description` and creator names in `author`. The three timestamps distinguish
 publication, saving and the last change to the bookmark.
 
 `save_origins` records source IDs, save and refresh times, plus optional GitHub
-homepage, language, license and README refresh time. `youtube_videos` tracks transcripts and which
-fields and playlist tags YouTube contributed for cleanup on disconnect.
+homepage, language, license and README refresh time.
 Migration 0028 drops the old origin tags, collections and notes and queues a
 fresh sync for connected sources. Disconnected sources must be reconnected
 to recover those details.

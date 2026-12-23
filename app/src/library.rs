@@ -37,12 +37,6 @@ pub struct Item {
     #[serde(skip)]
     #[cfg_attr(feature = "api", schema(ignore))]
     show_content: bool,
-    #[serde(skip)]
-    #[cfg_attr(feature = "api", schema(ignore))]
-    pub transcript_excerpt: Option<String>,
-    #[serde(skip)]
-    #[cfg_attr(feature = "api", schema(ignore))]
-    pub transcript_manual: Option<bool>,
     /// Text imported from the saved item, independent of the owner's notes.
     pub content: String,
     pub x_status: Option<String>,
@@ -98,8 +92,8 @@ impl Search {
     }
 }
 
-// A disconnect can leave an annotated watch link with a manual source and
-// its original save date. Keep YouTube links private even after that change.
+// Keep saved video links private to the website, including annotated links
+// retained when the import was retired.
 const YOUTUBE_URL: &str = r"^https?://([^. /]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\.?(:[0-9]+)?(/|$)";
 
 enum Audience {
@@ -145,8 +139,7 @@ async fn lookup(
         || page == u32::MAX
         || query.q.len() > 1024
         || terms.len() > 32
-        || (!website && source == "youtube")
-        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "youtube" | "x" | "reddit" | "chrome")
+        || !matches!(source.as_str(), "" | "manual" | "github" | "raindrop" | "x" | "reddit" | "chrome")
     {
         return Err(AppError::Status(
             StatusCode::BAD_REQUEST,
@@ -161,25 +154,14 @@ async fn lookup(
           CASE WHEN $6::uuid IS NULL THEN true ELSE
               (SELECT show_bookmark_content FROM users WHERE id=$1) END AS "show_content!",
           x.status AS "x_status?", COALESCE(x.media,'{}') AS "x_media!",
-          concat_ws(E'\n\n', nullif(CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END,''),
-              CASE WHEN $6 IS NOT NULL THEN v.body END
-          ) AS "content!",
-          CASE WHEN v.body IS NOT NULL THEN substring(v.body FROM greatest(1,coalesce((SELECT min(nullif(strpos(lower(v.body),lower(word)),0))
-             FROM unnest($3::text[]) word),1)-100) FOR 360) END AS transcript_excerpt,
-          v.manual AS "transcript_manual?",
+          CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END AS "content!",
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'source',o.source,'saved_at',o.saved_at,
             'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)
             FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS "origins!: _"
         FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)
-        LEFT JOIN youtube_videos v USING(user_id,url)
         WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')
-          -- An item can contain YouTube fields even when another source saved it first.
-          AND ($7 OR (
-            source <> 'YouTube' AND url !~* $8
-            AND v.user_id IS NULL
-            AND NOT EXISTS (SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND o.source='YouTube')
-          ))
+          AND ($7 OR url !~* $8)
           AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
@@ -188,7 +170,6 @@ async fn lookup(
             WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,
                 published_at::date,array_to_string(tags,' '))), lower(term)) = 0
             AND strpos(lower(content), lower(term)) = 0
-            AND (v.body IS NULL OR strpos(lower(v.body),lower(term))=0)
             AND NOT EXISTS (
               SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
               AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0
@@ -207,16 +188,6 @@ async fn lookup(
     )
     .fetch_all(&state.pool)
     .await?;
-    if website && id.is_none() {
-        for item in &mut items {
-            if let Some(excerpt) = &item.transcript_excerpt {
-                if !item.content.is_empty() {
-                    item.content.push_str("\n\n");
-                }
-                item.content.push_str(excerpt);
-            }
-        }
-    }
     let next_page = (items.len() > limit as usize).then_some(page + 1);
     items.truncate(limit as usize);
     Ok(Results { items, page, next_page })
@@ -304,10 +275,9 @@ pub async fn capture(
     }
     // A repeat backfill can correct an import-time timestamp. A later
     // capture or an edit without a date must never move a bookmark forward.
-    // A repeat capture must never return the title from a YouTube import.
     let item = sqlx::query_as!(
         Details,
-        r#"INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)
+        "INSERT INTO saved_items(user_id,url,title,source,context,content,saved_at,author,published_at)
          VALUES ($1,$2,$3,capture_source($2),$4,$7,COALESCE($8,now()),capture_author($2),$9)
          ON CONFLICT(user_id,url) DO UPDATE SET
          source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,
@@ -319,7 +289,7 @@ pub async fn capture(
          content=CASE WHEN ($10 AND saved_items.source='Manual' AND EXCLUDED.source='Manual' AND EXCLUDED.content<>'')
                         OR char_length(EXCLUDED.content) >= char_length(saved_items.content)
                       THEN EXCLUDED.content ELSE saved_items.content END
-         RETURNING CASE WHEN source='YouTube' OR url ~* $11 THEN $3 ELSE title END AS "title!", context"#,
+         RETURNING title, context",
         user.id,
         url.as_str(),
         title,
@@ -329,8 +299,7 @@ pub async fn capture(
         content,
         input.saved_at,
         input.published_at,
-        input.page_markdown,
-        YOUTUBE_URL
+        input.page_markdown
     )
     .fetch_one(&state.pool)
     .await?;
@@ -393,8 +362,7 @@ impl BookmarkForm {
             "INSERT INTO saved_items(user_id,url,title,source,context,tags,author)
          VALUES ($1,$2,$3,capture_source($2),$4,bookmark_tags($5),capture_author($2))
         ON CONFLICT(user_id,url) DO UPDATE SET title=EXCLUDED.title,
-        source=CASE WHEN saved_items.source='YouTube' OR EXCLUDED.source='X'
-                    THEN EXCLUDED.source ELSE saved_items.source END,
+        source=CASE WHEN EXCLUDED.source='X' THEN 'X' ELSE saved_items.source END,
         tags=bookmark_tags(saved_items.tags || EXCLUDED.tags),
         author=COALESCE(NULLIF(saved_items.author,''),EXCLUDED.author),
         context=COALESCE(NULLIF(EXCLUDED.context,''),saved_items.context)",
@@ -439,9 +407,6 @@ pub(crate) fn symbol(source: &str) -> maud::Markup {
         "GitHub" => views::pages::github_logo(),
         "X" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {path fill-rule="evenodd" d="M2 3h6.5l4.8 6.5L19 3h2.6l-7.1 8.1L22 21h-6.5l-5.3-7L4 21H1.5l7.5-8.6ZM5.5 4.7l10.9 14.6h2.1L7.6 4.7Z" {}}}
-        }
-        "YouTube" => {
-            html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path fill-rule="evenodd" d="M5 4H19Q23 4 23 8V16Q23 20 19 20H5Q1 20 1 16V8Q1 4 5 4 M10 8V16L17 12Z" {} }}
         }
         "Raindrop" => {
             html! {svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" { path d="M12 1C10 5 4 10 4 15a8 8 0 0 0 16 0c0-5-6-10-8-14Z" {} }}
@@ -513,14 +478,12 @@ pub async fn detail(
             @if has_text || !item.x_media.is_empty() {
                 details class="reader-content" open[item.show_content] {
                     summary {
-                        @if item.transcript_excerpt.is_some() {
-                            @if item.transcript_manual==Some(true) {"Transcript"} @else {"AI transcript"}
-                        } @else if item.source=="GitHub" { "README" } @else { "Content" }
+                        @if item.source=="GitHub" { "README" } @else { "Content" }
                         span class="reader-show" { "Show" }
                         span class="reader-hide" { "Hide" }
                     }
                     @if has_text {
-                        @if matches!(item.source.as_str(), "GitHub" | "Reddit") || (item.source == "Manual" && item.transcript_excerpt.is_none()) {
+                        @if matches!(item.source.as_str(), "GitHub" | "Reddit" | "Manual") {
                             div class="prose readme" { (markdown_view::render(&item.content, url.as_ref(), item.source == "GitHub")) }
                         } @else {
                             div class="origin-note" .reader-post[post_author.is_some()] { (item.content) }
@@ -539,28 +502,6 @@ pub async fn detail(
                         } @else {
                             p { a href=(link) target="_blank" rel="noopener noreferrer" { "Open attachment " (index + 1) } }
                         }
-                    }
-                }
-            }
-            @if item.transcript_manual.is_some(){
-                @if let Some(excerpt)=&item.transcript_excerpt{
-                    @if excerpt.is_empty(){p {"No speech detected."}} @else {
-
-                        @if let Some(seconds)=crate::transcript::timestamp(excerpt){
-                            a href={(item.url) "&t=" (seconds) "s"} target="_blank" rel="noopener noreferrer" {"Play from " (seconds/60) ":" (format!("{:02}",seconds%60)) " ↗"}
-                        }
-                    }
-                }
-                form class="form" method="post" action="/library/transcript" {
-                    input type="hidden" name="url" value=(item.url);
-                    label {"Add or replace transcript" textarea name="body" required placeholder="Paste authorized text, VTT or SRT (up to 500 KB)" {}}
-                    button class="btn" {"Save transcript"}
-                }
-                @if item.transcript_excerpt.is_some(){
-                    form method="post" action="/library/transcript" {
-                        input type="hidden" name="url" value=(item.url);
-                        input type="hidden" name="body" value="";
-                        button class="btn" {"Remove transcript"}
                     }
                 }
             }
@@ -611,7 +552,7 @@ pub async fn page(
             }
             div class="tools-row" {
                 nav aria-label="Filter by source" {
-                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("youtube","YouTube"),("x","X"),("reddit","Reddit"),("chrome","Chrome"),("manual","Manual")] {
+                    @for (id,name) in [("","All"),("github","GitHub"),("raindrop","Raindrop"),("x","X"),("reddit","Reddit"),("chrome","Chrome"),("manual","Manual")] {
                         a href=(query.link(id,1)) aria-current=[query.source.eq_ignore_ascii_case(id).then_some("page")] { (name) }
                     }
                 }
@@ -625,7 +566,7 @@ pub async fn page(
                     @if total==0 {
                         (symbol("Manual"))
                         h2 { "Your first bookmark goes here." }
-                        p { "Save a link above or import bookmarks from Raindrop, YouTube, GitHub and Reddit." }
+                        p { "Save a link above or import bookmarks from Raindrop, GitHub and Reddit." }
                         a href="/integrations" { "Choose a source →" }
                     } @else {
                         h2 { "No bookmarks found." }
@@ -651,7 +592,7 @@ pub async fn page(
                                         }
                                     } @else {
                                         @if !item.content.is_empty() {
-                                            @let preview = if item.source == "Reddit" || item.source == "Manual" && item.transcript_excerpt.is_none() {
+                                            @let preview = if matches!(item.source.as_str(), "Reddit" | "Manual") {
                                                 markdown_view::preview(&item.content)
                                             } else {
                                                 item.content.chars().take(280).collect::<String>()
@@ -693,7 +634,6 @@ pub async fn page(
 pub struct Notice {
     github: Option<String>,
     raindrop: Option<String>,
-    youtube: Option<String>,
 }
 pub async fn integrations(
     State(state): State<SharedState>,
@@ -709,13 +649,6 @@ pub async fn integrations(
     let sources = crate::sync::statuses(&state, user.id).await?;
     let chrome = crate::browser_bookmarks::summary(&state, user.id).await?;
     let reddit = crate::reddit::summary(&state, user.id).await?;
-    let youtube = crate::youtube::panel(
-        &state,
-        user.id,
-        sources.iter().find(|r| r.source == "YouTube"),
-        notice.youtube.as_deref(),
-    )
-    .await?;
     let raindrop = sources.iter().find(|row| row.source == "Raindrop");
     #[cfg(feature = "github")]
     let github_enabled = state.social_login.get("github").is_some();
@@ -738,7 +671,6 @@ pub async fn integrations(
                 _ => {}
             }
             div class="sources" {
-                (youtube)
                 section class="source" {
                     span class="source-icon raindrop" { (symbol("Raindrop")) }
                     div {
@@ -851,7 +783,7 @@ pub async fn integrations(
             @if cfg!(feature="api"){
                 section id="agents" {
                     h2 { "Agent access" }
-                    p { "Ask your agent to find a link by topic, domain or source. Agents and the API cannot access YouTube links or imports." }
+                    p { "Ask your agent to find a link by topic, domain or source. Agents and the API cannot access YouTube links." }
                     @if cfg!(feature="mcp"){
                         div class="connection" {
                             div { h3 { "MCP" } p { "Paste the setup prompt into your agent, then approve sign-in with SavedTrail." } }

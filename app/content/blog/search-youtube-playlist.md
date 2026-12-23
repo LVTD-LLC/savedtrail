@@ -84,13 +84,9 @@ Two limits are worth knowing:
 - YouTube shows [at most 5,000 videos](https://support.google.com/youtube/answer/6083270) in Liked videos.
 - Google's API returns [an empty list](https://developers.google.com/youtube/v3/docs/playlistItems/list) for Watch Later, so apps that use the API can't read it. If you want another app to search those videos, save them to a regular playlist.
 
-## Search several playlists at once
+## Keep a link for later
 
-`Ctrl+F` is enough when you know which playlist to open. It gets slow when the video could be in any of ten.
-
-We make SavedTrail for that case. After you [create an account](/sign-up), connect YouTube in Integrations and choose from the playlists you created and your Liked videos. One search then covers titles, descriptions, channel names and playlist names. It checks for new videos every day. Sign in to the website to search your YouTube links and imports. Connected apps and AI agents cannot access them through the API or MCP.
-
-SavedTrail can't import Watch Later, and it skips videos that are already private or deleted. It matches words, not meaning.
+You can save a video link in [your library](/library) with a title, tags and a note. Search for those words the next time you need the video. SavedTrail does not import YouTube playlists.
 
 If your stars are the problem, see [how to search your GitHub stars](/blog/search-github-stars).
 

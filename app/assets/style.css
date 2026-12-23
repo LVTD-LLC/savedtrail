@@ -424,7 +424,6 @@ img.account-avatar { object-fit: cover; }
 .source { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
 .source-icon { display: grid; place-items: center; width: 44px; height: 44px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 11px; }
 .source-icon svg { width: 24px; height: 24px; }
-.source-icon.youtube { color: #f22; }
 .source-icon.raindrop { color: #2895ed; }
 .source h2, .connection h3 { font-size: 18px; letter-spacing: -.03em; margin: 0 0 4px; }
 .source p { overflow-wrap: anywhere; max-width: 62ch; text-wrap: pretty; }
@@ -488,8 +487,3 @@ p + .connection { border-top: 1px solid var(--border); margin-top: 20px; }
   .work-head { flex-wrap: wrap; }
   .lookup input::placeholder { font-size: 14px; }
 }
-.playlists { padding-top: 16px; }
-.playlists fieldset { border: 0; padding: 0; max-height: 18rem; overflow: auto; margin: 0 0 12px; min-width: 0; }
-.playlists legend { font-weight: 600; margin-bottom: 8px; }
-.playlists label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; padding-block: 4px; cursor: pointer; }
-.playlists input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(--fg); }

@@ -356,7 +356,7 @@ mod tests {
     }
 }
 
-/// Search your bookmarks, newest first. YouTube links and imports are excluded.
+/// Search your bookmarks, newest first. YouTube links are excluded.
 /// All words must match, in any order.
 #[utoipa::path(get,path="/items",params(
     ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, authors, descriptions, project websites, programming languages, licenses or context"),

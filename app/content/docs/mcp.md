@@ -16,7 +16,7 @@ For a client without OAuth, create an [API key](/settings#api-keys) and configur
 
 ## Search bookmarks
 
-AI agents cannot access YouTube links or imports through MCP. This includes bookmarks you also saved from another source. Sign in to [your library](/library) to search them.
+AI agents cannot access YouTube links through MCP. Sign in to [your library](/library) to search them.
 
 Call `search_saved_items`. No arguments returns the ten most recent saves. For a targeted search:
 

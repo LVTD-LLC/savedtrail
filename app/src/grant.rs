@@ -4,12 +4,10 @@ use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 pub struct Client {
-    youtube: bool,
-    pub(crate) api: String,
     pub(crate) id: String,
     secret: String,
     pub(crate) callback: String,
-    pub(crate) http: reqwest::Client,
+    http: reqwest::Client,
     pub(crate) endpoint: String,
     key: LessSafeKey,
 }
@@ -27,10 +25,9 @@ fn retry() -> AppError {
     )
 }
 impl Client {
-    pub fn from_env(site: &str, youtube: bool) -> anyhow::Result<Option<Self>> {
-        let id = std::env::var(if youtube { "YOUTUBE_CLIENT_ID" } else { "RAINDROP_CLIENT_ID" }).unwrap_or_default();
-        let secret =
-            std::env::var(if youtube { "YOUTUBE_CLIENT_SECRET" } else { "RAINDROP_CLIENT_SECRET" }).unwrap_or_default();
+    pub fn from_env(site: &str) -> anyhow::Result<Option<Self>> {
+        let id = std::env::var("RAINDROP_CLIENT_ID").unwrap_or_default();
+        let secret = std::env::var("RAINDROP_CLIENT_SECRET").unwrap_or_default();
         if id.is_empty() && secret.is_empty() {
             return Ok(None);
         }
@@ -40,35 +37,27 @@ impl Client {
             url.scheme() == "https" || matches!(url.host_str(), Some("localhost" | "127.0.0.1")),
             "OAuth requires HTTPS"
         );
-        Ok(Some(Self::new(id, secret, site, youtube)?))
+        Ok(Some(Self::new(id, secret, site)?))
     }
-    pub(crate) fn new(id: String, secret: String, site: &str, youtube: bool) -> anyhow::Result<Self> {
+    pub(crate) fn new(id: String, secret: String, site: &str) -> anyhow::Result<Self> {
         // Domain-separated key. Rotating the client secret requires reconnecting.
         let key = ring::hmac::sign(
             &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes()),
-            if youtube { b"SavedTrail/YouTube/v1" } else { b"SavedTrail/Raindrop/v1" },
+            b"SavedTrail/Raindrop/v1",
         );
         let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, key.as_ref()).expect("32-byte key"));
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(8))
             .build()?;
-        let provider = if youtube { "youtube" } else { "raindrop" };
         Ok(Self {
-            youtube,
-            api: if youtube { "https://www.googleapis.com/youtube/v3".into() } else { String::new() },
             id,
             secret,
             key,
             http,
-            callback: format!("{}/integrations/{provider}/callback", site.trim_end_matches('/')),
+            callback: format!("{}/integrations/raindrop/callback", site.trim_end_matches('/')),
             // Use the canonical endpoint: the vanity URL returns a 307. Never forward credentials via redirects.
-            endpoint: if youtube {
-                "https://oauth2.googleapis.com/token"
-            } else {
-                "https://api.raindrop.io/v1/oauth/access_token"
-            }
-            .into(),
+            endpoint: "https://api.raindrop.io/v1/oauth/access_token".into(),
         })
     }
     pub(crate) fn seal(&self, user: Uuid, tokens: &Tokens) -> Result<Vec<u8>, AppError> {
@@ -102,15 +91,14 @@ impl Client {
         };
         payload["client_id"] = self.id.clone().into();
         payload["client_secret"] = self.secret.clone().into();
-        let request = self.http.post(&self.endpoint);
-        let mut response = if self.youtube {
-            request.form(&payload)
-        } else {
-            request.header(header::CONTENT_TYPE, "application/json").body(payload.to_string())
-        }
-        .send()
-        .await
-        .map_err(|_| retry())?;
+        let mut response = self
+            .http
+            .post(&self.endpoint)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(payload.to_string())
+            .send()
+            .await
+            .map_err(|_| retry())?;
         if !response.status().is_success() {
             return Err(retry());
         }

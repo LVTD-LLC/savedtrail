@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_items(user_id,url,title,source,tags,context,content,author,description) VALUES\n         ($1,'https://www.youtube.com/watch?v=1','Imported','YouTube','{Playlist}','','','Channel','Description'),\n         ($1,'https://www.youtube.com/watch?v=2','My title','Manual','{Mine,Playlist}','My note','My capture','Me','Description'),\n         ($1,'https://www.youtube.com/watch?v=3','Imported','YouTube','{Playlist}','','','Channel','Description')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c10f8778f55b22b6feac5f6e6b0b82c24181dd7b12947d6d4bc0e708fa1db9d2"
+}
