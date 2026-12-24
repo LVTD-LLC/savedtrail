@@ -1,5 +1,7 @@
 # Changelog
 
+- Check migrations on every pull request in a temporary PostgreSQL database from PGSandbox: a copy of main's schema gets the new migrations applied, and a comment lists the tables, columns, indexes and constraints they changed. Pushes to main refresh the template the copies start from.
+
 - Publish a guide to searching Chrome bookmarks, with tests of the bookmark manager and the side panel, and a script that finds bookmarks by date and folder. The homepage and Getting started link to it.
 
 - The MCP guide has a clearer title, setup steps for Claude, Claude Code and ChatGPT, and says when Raindrop's own server is the better choice. The GitHub stars guide and API docs match the new search by meaning. Posts can set an `updated` date, shown in the byline and structured data.

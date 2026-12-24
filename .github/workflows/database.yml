@@ -1,0 +1,41 @@
+name: Database
+# Every pull request that touches migrations gets its own PostgreSQL database
+# from PGSandbox (https://pgsandbox.dev): a copy of main's schema with the new
+# migrations applied, and a comment listing what they changed. Pushes to main
+# refresh the template those copies start from.
+on:
+  pull_request:
+    paths: ['migrations/**', '.github/workflows/database.yml']
+  push:
+    branches: [main]
+    paths: ['migrations/**', '.github/workflows/database.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # the report comment
+      actions: read # lets the action notice a failure in a later step
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli@0.9.1
+      # Skipped on pull requests from forks, which do not receive the secret.
+      - uses: LVTD-LLC/pgsandbox-action@v1
+        with:
+          api-key: ${{ secrets.PGSANDBOX_API_KEY }}
+          version: 18
+          migrate: sqlx migrate run
