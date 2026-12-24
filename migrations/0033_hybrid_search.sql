@@ -4,15 +4,22 @@
 -- so Postgres keeps the stored column current on every write.
 CREATE FUNCTION bookmark_search_document(
     title text, url text, author text, description text, tags text[], context text, content text
-) RETURNS tsvector LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-    SELECT setweight(to_tsvector('english'::regconfig, title), 'A')
-        || setweight(to_tsvector('english'::regconfig, concat_ws(' ', array_to_string(tags, ' '), context)), 'B')
+) RETURNS tsvector LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+DECLARE
+    short tsvector := setweight(to_tsvector('english'::regconfig, left(title, 2000)), 'A')
         || setweight(to_tsvector('english'::regconfig,
-               concat_ws(' ', author, description, regexp_replace(url, '[^[:alnum:]]+', ' ', 'g'))), 'C')
-        -- A tsvector holds at most 1 MB; long pages are ranked on their first part
-        -- and stay findable by exact words through the substring match.
-        || setweight(to_tsvector('english'::regconfig, left(content, 200000)), 'D')
-$$;
+               left(concat_ws(' ', array_to_string(tags, ' '), context), 20000)), 'B')
+        || setweight(to_tsvector('english'::regconfig,
+               left(concat_ws(' ', author, description, regexp_replace(url, '[^[:alnum:]]+', ' ', 'g')), 20000)), 'C');
+BEGIN
+    -- Long pages are ranked on their first part and stay findable by exact
+    -- words through the substring match.
+    RETURN short || setweight(to_tsvector('english'::regconfig, left(content, 200000)), 'D');
+EXCEPTION WHEN program_limit_exceeded THEN
+    -- A tsvector holds at most 1 MB. Saving a bookmark must never fail because
+    -- its text is unusually dense; rank such a page on everything but the text.
+    RETURN short;
+END $$;
 
 ALTER TABLE saved_items ADD COLUMN search_document tsvector GENERATED ALWAYS AS (
     bookmark_search_document(title, url, author, description, tags, context, content)
