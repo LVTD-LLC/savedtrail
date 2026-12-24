@@ -1,5 +1,7 @@
 # Changelog
 
+- Publish a guide to searching Chrome bookmarks, with tests of the bookmark manager and the side panel, and a script that finds bookmarks by date and folder. The homepage and Getting started link to it.
+
 - The MCP guide has a clearer title, setup steps for Claude, Claude Code and ChatGPT, and says when Raindrop's own server is the better choice. The GitHub stars guide and API docs match the new search by meaning. Posts can set an `updated` date, shown in the byline and structured data.
 
 - Search by meaning as well as by words, in Library, REST and MCP. Describe what you remember ("that open-source alternative to Vercel") and the best matches come first: bookmarks with every word, then partial matches, then bookmarks about the same thing in other words. Each result shows the passage that matched, taken from your notes, the description or anywhere in the imported text, and the API and MCP return it as `passage`. Existing bookmarks are indexed in the background after the deploy. YouTube links stay keyword-only and on the website. Embeddings come from OpenRouter and are stored in our own Qdrant; the privacy page says what is sent.
