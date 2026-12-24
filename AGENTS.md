@@ -68,6 +68,8 @@ crates/core/         Config, Pool (applies the app's migrator), AppError, middle
 crates/auth/         users, passwords (argon2id), sessions, extractors, passkeys (WebAuthn), TOTP two-factor,
                      oauth (an OAuth 2.1 authorization server: clients, PKCE codes, rotating tokens, revocation)
 migrations/          sqlx migrations, embedded by app/src/lib.rs (MIGRATOR), run at startup
+                     A pull request that changes them gets a schema report comment from
+                     .github/workflows/database.yml (a temporary PGSandbox database copied from main's template).
 .sqlx/               sqlx offline query metadata. MUST be regenerated when SQL changes.
 _hosting/<host>/     optional files overlaid onto the root when that host is chosen;
                      never shipped as-is. caprover/ = GitHub Actions → GHCR → CapRover.
