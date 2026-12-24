@@ -25,6 +25,8 @@ draft = true
 
 Write the article below the closing delimiter. The title becomes the page heading; start body headings at `##`. Use a unique slug with lowercase letters, digits, and single hyphens. Raw HTML is displayed as text.
 
+After a change readers should know about, add `updated = "YYYY-MM-DD"`. It appears in the byline and as `dateModified` in the structured data.
+
 ## Publish
 
 Set `draft = false`, or remove the draft field. Drafts are excluded from article pages, the listing, RSS, and the sitemap. A future date does not schedule publication.

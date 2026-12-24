@@ -24,6 +24,8 @@ struct FrontMatter {
     description: String,
     author: String,
     date: String,
+    /// Set when the text changes in a way readers should know about.
+    updated: Option<String>,
     #[serde(default)]
     draft: bool,
 }
@@ -34,7 +36,9 @@ pub struct Post {
     pub description: String,
     pub author: String,
     pub date: Date,
+    pub updated: Option<Date>,
     pub display_date: String,
+    pub display_updated: Option<String>,
     pub path: String,
     pub body: Markup,
 }
@@ -92,6 +96,13 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
     let date = Date::parse(&meta.date, format_description!("[year]-[month]-[day]"))?;
     // RSS 2.0 dates use RFC 2822, which requires a year of at least 1900.
     ensure!(date.year() >= 1900, "date must be in 1900 or later");
+    let updated = meta
+        .updated
+        .as_deref()
+        .map(|value| Date::parse(value, format_description!("[year]-[month]-[day]")))
+        .transpose()?;
+    ensure!(updated.is_none_or(|updated| updated >= date), "updated must not be before date");
+    let long = format_description!("[month repr:long] [day padding:none], [year]");
     let mut body = String::new();
     let events =
         Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES).map(|event| match event {
@@ -106,7 +117,9 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
         description: meta.description.clone(),
         author: meta.author.clone(),
         date,
-        display_date: date.format(format_description!("[month repr:long] [day padding:none], [year]"))?,
+        updated,
+        display_date: date.format(long)?,
+        display_updated: updated.map(|updated| updated.format(long)).transpose()?,
         path: format!("/blog/{}", meta.slug),
         body: PreEscaped(body),
     };
@@ -187,6 +200,12 @@ mod tests {
         for slug in ["../escape", "UPPER", "two--dashes", "-leading", "trailing-", "rss.xml", ""] {
             assert!(Blog::from_sources(vec![source(slug, "2026-10-06", false)], "https://example.com").is_err());
         }
+        let (_, dated) = source("post", "2026-10-06", false);
+        let updated =
+            |day: &str| parse(&dated.replace("draft = false", &format!("updated = \"{day}\"\ndraft = false")));
+        assert_eq!(updated("2026-10-08").unwrap().1.display_updated.as_deref(), Some("October 8, 2026"));
+        assert!(updated("2026-10-05").is_err());
+        assert!(updated("soon").is_err());
         for date in ["2026-02-30", "not-a-date", "1899-01-01"] {
             assert!(Blog::from_sources(vec![source("post", date, false)], "https://example.com").is_err());
         }

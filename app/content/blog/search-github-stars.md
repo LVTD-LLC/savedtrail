@@ -4,6 +4,7 @@ slug = "search-github-stars"
 description = "GitHub's stars page skips README text unless you add in:readme. See what it searches by default, which filters work and how to export your stars."
 author = "SavedTrail"
 date = "2026-12-22"
+updated = "2026-12-24"
 +++
 
 Open your stars page, type a word you remember and add `in:readme`:
@@ -107,7 +108,7 @@ GitHub's own page is the better choice in some cases:
 - You starred private repositories. SavedTrail imports public stars only.
 - Everything you save is on GitHub, and `in:readme` already finds it.
 
-SavedTrail matches words, not meaning. If a search comes up empty, try fewer words. It also skips READMEs larger than 256 KB.
+SavedTrail also matches by meaning, so you can describe a project instead of guessing its words. Repositories that contain every word you typed usually come first. It skips READMEs larger than 256 KB.
 
 ## How we tested
 

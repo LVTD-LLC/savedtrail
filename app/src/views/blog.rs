@@ -48,6 +48,9 @@ fn byline(post: &Post) -> Markup {
         p class="blog-meta" {
             time datetime=(post.date) { (post.display_date) }
             " · " (post.author)
+            @if let (Some(date), Some(shown)) = (post.updated, &post.display_updated) {
+                " · Updated " time datetime=(date) { (shown) }
+            }
         }
     }
 }

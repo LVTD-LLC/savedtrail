@@ -17,7 +17,7 @@ curl -i 'https://savedtrail.com/api/v1/items?q=rust&source=github&limit=10&page=
   -H "Authorization: Bearer $SAVEDTRAIL_API_KEY"
 ```
 
-The response is a JSON array, newest first. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags and folder names. Personal notes go in `context`. The saved text goes in `content`.
+The response is a JSON array: best match first when you send `q`, newest first when you don't. Each URL appears once with `title`, `url`, `source`, `description`, `author`, `tags`, `context` and `content`. The `tags` array combines your tags with imported topics, tags and folder names. Personal notes go in `context`. The saved text goes in `content`.
 
 Extension X imports only appear once `x_status` is `ready`. For other links it is null. The worker adds public text, available native X articles and image descriptions to `content`. The `x_media` array holds external attachment links.
 

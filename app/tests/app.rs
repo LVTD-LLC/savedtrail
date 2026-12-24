@@ -2804,6 +2804,7 @@ async fn public_pages_have_linked_json_ld_and_private_pages_do_not(pool: PgPool)
         assert_eq!(article["description"], post.description);
         assert_eq!(article["author"]["name"], post.author);
         assert_eq!(article["datePublished"], post.date.to_string());
+        assert_eq!(article["dateModified"], post.updated.unwrap_or(post.date).to_string());
     }
     for path in [
         "/sign-in",
