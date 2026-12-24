@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET content='Short now.' WHERE bookmark_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56b2a76ffb28b568cc012dbca62317b537c60f17261d4184dd19c2091c89e72c"
+}

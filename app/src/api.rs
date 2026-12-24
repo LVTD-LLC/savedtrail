@@ -356,10 +356,11 @@ mod tests {
     }
 }
 
-/// Search your bookmarks, newest first. YouTube links are excluded.
-/// All words must match, in any order.
+/// Search your bookmarks. YouTube links are excluded.
+/// With `q`, results are ranked best first by keyword and by meaning, and each
+/// has the `passage` that matched. Without `q`, they are newest first.
 #[utoipa::path(get,path="/items",params(
-    ("q"=Option<String>,Query,description="Words in titles, URLs, imported content, sources, dates, tags, authors, descriptions, project websites, programming languages, licenses or context"),
+    ("q"=Option<String>,Query,description="A description or words to find. Bookmarks with every word in the title, URL, imported content, source, date, tags, author, description, project website, programming language, license or context rank first, then partial and related matches"),
     ("source"=Option<String>,Query,description="github, raindrop, x, reddit, chrome or manual"),
     ("page"=Option<u32>,Query,description="Page starting at 1"),
     ("limit"=Option<u32>,Query,description="1–100 results, default 100")

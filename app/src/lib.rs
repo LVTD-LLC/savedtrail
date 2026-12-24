@@ -15,6 +15,7 @@
 //! Accounts (sign-up, sign-in, settings, the library, admin) are the `auth`
 //! feature; without it the app is a public site and nobody can sign in.
 //! - [`vectors`] optional vector search on Qdrant, scoped per user
+//! - [`search`] ranking for bookmark search; `search::semantic` embeds bookmarks and queries
 
 #[cfg(feature = "posthog")]
 pub mod analytics;
@@ -61,6 +62,8 @@ pub mod raindrop;
 pub mod reddit;
 pub mod routes;
 #[cfg(feature = "auth")]
+pub mod search;
+#[cfg(feature = "auth")]
 pub mod settings;
 #[cfg(feature = "social-login")]
 pub mod social_login;
@@ -106,6 +109,9 @@ pub struct AppState {
     /// Qdrant client, `None` until `QDRANT_URL` is configured.
     #[cfg(feature = "qdrant")]
     pub vectors: Option<vectors::Client>,
+    /// Embedding model for search by meaning, `None` until `OPENROUTER_API_KEY` is configured.
+    #[cfg(feature = "qdrant")]
+    pub semantic: Option<search::semantic::Semantic>,
     #[cfg(feature = "auth")]
     pub email: Option<verification::Client>,
     #[cfg(feature = "auth")]
@@ -286,6 +292,8 @@ pub fn build_configured(
         stripe,
         #[cfg(feature = "qdrant")]
         vectors,
+        #[cfg(feature = "qdrant")]
+        semantic: None,
         pool,
         #[cfg(feature = "auth")]
         email: None,

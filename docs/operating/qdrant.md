@@ -47,6 +47,27 @@ QDRANT_DISTANCE=Cosine
 
 At startup the app reaches Qdrant, creates the collection if it is missing, checks that an existing one stores vectors of the configured size and distance, and creates a keyword index on the owner field. Changing the embedding model later means a new collection name (or deleting the old collection) and re-embedding your data.
 
+## Search by meaning in SavedTrail
+
+SavedTrail uses this module for bookmark search. Set `OPENROUTER_API_KEY` next to the `QDRANT_*` values and the worker embeds every bookmark (title, link, author, tags, notes, description and imported text, cut into passages of about 500 characters) with `EMBEDDINGS_MODEL`, by default `openai/text-embedding-3-small` (1536 dimensions, Cosine). YouTube links are never sent. Searches embed the query the same way and merge the nearest passages with keyword results; if OpenRouter or Qdrant is unavailable, search answers from keywords.
+
+Progress is the `search_queue` table: one row per bookmark waiting to be embedded or removed.
+
+```sql
+SELECT count(*) AS waiting, count(*) FILTER (WHERE attempts > 1) AS retrying FROM search_queue;
+```
+
+Failed batches wait 1, 4, 16 minutes and so on, up to six hours, and are logged as `bookmark indexing failed`. To embed everything again, for example after changing the model (use a new `QDRANT_COLLECTION` so sizes cannot mix) or losing the Qdrant volume:
+
+```sql
+INSERT INTO search_queue(bookmark_id, user_id) SELECT bookmark_id, user_id FROM saved_items
+ON CONFLICT (bookmark_id) DO UPDATE SET version = search_queue.version + 1, due_at = now(), attempts = 0;
+```
+
+`EMBEDDINGS_MIN_SCORE` (default 0.3) is the lowest similarity treated as a match. Raise it if unrelated bookmarks appear for vague searches; lower it for a model that scores lower overall.
+
+In production Qdrant runs as the `qdrant` Kamal accessory in `config/deploy.yml`, reachable only on the Docker network, with `QDRANT_API_KEY` shared between it and the app.
+
 ## Use it in your product
 
 `state.vectors` is `Some(client)` when Qdrant is configured. Scope every call to the signed-in user: the client writes the owner into each point's payload and filters every query by it, so this is the only id you pass.

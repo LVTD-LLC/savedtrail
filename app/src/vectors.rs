@@ -19,6 +19,11 @@ use uuid::Uuid;
 pub const OWNER_KEY: &str = "user_id";
 /// Largest `limit` a search accepts.
 pub const MAX_LIMIT: usize = 1000;
+/// Creating a collection or an index writes to disk before Qdrant answers,
+/// which can take much longer than a query on a busy or cold host.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(90);
+/// Writes wait until they are applied (`wait=true`).
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Qdrant's own ceiling on vector dimensions.
 const MAX_VECTOR_SIZE: u64 = 65_536;
 
@@ -215,6 +220,16 @@ impl Client {
     ) -> anyhow::Result<T> {
         Self::decode(self.request(method, path).json(body).send().await?).await
     }
+    /// [`send`](Self::send) for writes, which may wait on the disk.
+    async fn write<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &Value,
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
+        Self::decode(self.request(method, path).timeout(timeout).json(body).send().await?).await
+    }
     fn check_dimension(&self, vector: &[f32]) -> anyhow::Result<()> {
         ensure!(
             vector.len() as u64 == self.cfg.vector_size,
@@ -246,7 +261,12 @@ impl Client {
             None => {
                 let body =
                     json!({ "vectors": { "size": self.cfg.vector_size, "distance": self.cfg.distance.as_str() } });
-                let response = self.request(reqwest::Method::PUT, &self.collection_path("")).json(&body).send().await?;
+                let response = self
+                    .request(reqwest::Method::PUT, &self.collection_path(""))
+                    .timeout(SETUP_TIMEOUT)
+                    .json(&body)
+                    .send()
+                    .await?;
                 // A web and a worker process starting together both try; the loser verifies the winner's collection.
                 if response.status() != reqwest::StatusCode::CONFLICT {
                     let _: bool = Self::decode(response).await?;
@@ -268,8 +288,17 @@ impl Client {
         );
         if !info.payload_schema.contains_key(OWNER_KEY) {
             let body = json!({ "field_name": OWNER_KEY, "field_schema": { "type": "keyword", "is_tenant": true } });
-            let _: Value = self.send(reqwest::Method::PUT, &self.collection_path("/index"), &body).await?;
+            let _: Value =
+                self.write(reqwest::Method::PUT, &self.collection_path("/index"), &body, SETUP_TIMEOUT).await?;
         }
+        Ok(())
+    }
+
+    /// Index a payload field you filter on (exact string values), for example
+    /// a foreign key into Postgres. Safe to repeat at every startup.
+    pub async fn index_keyword(&self, field: &str) -> anyhow::Result<()> {
+        let body = json!({ "field_name": field, "field_schema": "keyword" });
+        let _: Value = self.write(reqwest::Method::PUT, &self.collection_path("/index"), &body, SETUP_TIMEOUT).await?;
         Ok(())
     }
 
@@ -293,9 +322,8 @@ impl Client {
             point.payload.insert(OWNER_KEY.into(), Value::String(owner.to_string()));
             body.push(json!({ "id": point.id, "vector": point.vector, "payload": point.payload }));
         }
-        let _: Value = self
-            .send(reqwest::Method::PUT, &self.collection_path("/points?wait=true"), &json!({ "points": body }))
-            .await?;
+        let path = self.collection_path("/points?wait=true");
+        let _: Value = self.write(reqwest::Method::PUT, &path, &json!({ "points": body }), WRITE_TIMEOUT).await?;
         Ok(())
     }
 
@@ -340,13 +368,20 @@ impl Client {
         self.delete_matching(vec![Self::owner_condition(owner)]).await
     }
 
+    /// Delete `owner`'s points that match every extra `must` condition on the
+    /// payload. The owner condition is always added; callers cannot widen the scope.
+    pub async fn delete_where(&self, owner: Uuid, mut must: Vec<Value>) -> anyhow::Result<()> {
+        must.push(Self::owner_condition(owner));
+        self.delete_matching(must).await
+    }
+
     async fn delete_matching(&self, must: Vec<Value>) -> anyhow::Result<()> {
         let body = json!({ "filter": { "must": must } });
-        let _: Value =
-            self.send(reqwest::Method::POST, &self.collection_path("/points/delete?wait=true"), &body).await?;
+        let path = self.collection_path("/points/delete?wait=true");
+        let _: Value = self.write(reqwest::Method::POST, &path, &body, WRITE_TIMEOUT).await?;
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

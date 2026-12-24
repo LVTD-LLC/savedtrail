@@ -14,7 +14,7 @@ Use **Save link** to add a URL and title. For GitHub stars or Raindrop bookmarks
 
 ## Find a bookmark
 
-Search for a domain or a few words from the title. Choose a source to narrow the results. Open a bookmark to visit the original site.
+Describe what you remember, or type a domain or a few words. The best matches come first, each with the passage that matched. Choose a source to narrow the results. Open a bookmark to visit the original site.
 
 To search on GitHub itself, see [how to search your GitHub stars](/blog/search-github-stars). For YouTube, see [how to search within a YouTube playlist](/blog/search-youtube-playlist).
 

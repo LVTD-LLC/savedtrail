@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
-const API_KEY: &str = "qdrant-fixture-key";
+pub(crate) const API_KEY: &str = "qdrant-fixture-key";
 
 fn config() -> Config {
     Config::parse("http://unused".into(), API_KEY.into(), "notes".into(), "3".into(), "".into()).unwrap().unwrap()
@@ -113,7 +113,8 @@ async fn mock(State(state): State<Arc<Mutex<Mock>>>, req: Request<Body>) -> Resp
             envelope(json!(true))
         }
         ("PUT", "index") => {
-            assert_eq!(body["field_schema"], json!({ "type": "keyword", "is_tenant": true }));
+            let tenant = json!({ "type": "keyword", "is_tenant": true });
+            assert_eq!(body["field_schema"], if body["field_name"] == OWNER_KEY { tenant } else { json!("keyword") });
             let field = body["field_name"].as_str().unwrap().to_owned();
             mock.collections.get_mut(&name).unwrap().indexes.push(field);
             envelope(json!({ "operation_id": 1, "status": "completed" }))
@@ -163,8 +164,8 @@ async fn mock(State(state): State<Arc<Mutex<Mock>>>, req: Request<Body>) -> Resp
     }
 }
 
-struct Fixture {
-    client: Client,
+pub(crate) struct Fixture {
+    pub(crate) client: Client,
     mock: Arc<Mutex<Mock>>,
     server: tokio::task::JoinHandle<()>,
 }
@@ -174,7 +175,7 @@ impl Drop for Fixture {
     }
 }
 impl Fixture {
-    async fn new(cfg: Config) -> Self {
+    pub(crate) async fn new(cfg: Config) -> Self {
         let state = Arc::new(Mutex::new(Mock::default()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut client = Client::new(cfg).unwrap();
@@ -188,7 +189,7 @@ impl Fixture {
     fn calls(&self) -> Vec<(String, String)> {
         std::mem::take(&mut self.mock.lock().unwrap().calls)
     }
-    fn ids(&self) -> Vec<Uuid> {
+    pub(crate) fn ids(&self) -> Vec<Uuid> {
         self.mock.lock().unwrap().collection("notes").points.keys().copied().collect()
     }
 }

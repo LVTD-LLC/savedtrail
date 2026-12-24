@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET saved_at=saved_at - interval '1 day' WHERE user_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f78a0a0606778c56683f5de09e83829b8a580a7ff28bd0a62ca56a994829e15"
+}

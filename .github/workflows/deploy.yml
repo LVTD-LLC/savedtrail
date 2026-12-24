@@ -10,6 +10,8 @@
 #   TS_OAUTH_CLIENT_ID      Tailscale OAuth client (Auth Keys: write, tag:ci)
 #   TS_OAUTH_SECRET         (copies live in Infisical: Openclaw/prod/services/tailscale)
 #   DATABASE_URL, POSTGRES_PASSWORD, EMAIL_VERIFICATION_KEY, MAILGUN_SENDING_KEY
+#   QDRANT_API_KEY          any long random string; the app and the qdrant accessory share it
+#   OPENROUTER_API_KEY      embeddings for search by meaning
 # Repository variables:
 #   PROD_SSH_KNOWN_HOSTS    prod-1's host key, listed under name and Tailscale IP (net-ssh
 #                           checks both): ssh-keyscan -t ed25519 prod-1 | grep -v '^#' |
@@ -49,6 +51,10 @@ on:
       ST_GITHUB_CLIENT_SECRET:
         required: true
       MAILGUN_SENDING_KEY:
+        required: true
+      QDRANT_API_KEY:
+        required: true
+      OPENROUTER_API_KEY:
         required: true
 
 concurrency:
@@ -127,8 +133,10 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
+          QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          # Boots Postgres the first time; skipped when it already exists.
+          # Boots Postgres and Qdrant the first time; skipped when they already exist.
           kamal accessory boot all
           kamal deploy --skip-push --version="$GITHUB_SHA"
       - name: Release the deploy lock after a failed deploy
@@ -148,6 +156,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           ST_GITHUB_CLIENT_ID: ${{ secrets.ST_GITHUB_CLIENT_ID }}
           ST_GITHUB_CLIENT_SECRET: ${{ secrets.ST_GITHUB_CLIENT_SECRET }}
+          QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: kamal lock release || true
 
       - name: Verify deployed revision

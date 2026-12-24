@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE search_queue q SET due_at = now() + least(interval '1 minute' * power(4, least(q.attempts, 8) - 1), interval '6 hours')\n             FROM unnest($1::uuid[], $2::bigint[]) AS c(bookmark_id, version)\n             WHERE (q.bookmark_id, q.version) = (c.bookmark_id, c.version)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aabfa17df18ebbd5cd0106cff957c7af45003a600d62255911947b393991a27d"
+}

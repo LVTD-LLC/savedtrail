@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_passages(id, user_id, bookmark_id, ordinal, body)\n             SELECT p.id, i.user_id, i.bookmark_id, (p.ordinal - 1)::int, p.body\n             FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS p(id, body, ordinal)\n             JOIN saved_items i ON i.bookmark_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43d5388a1c354f31caa71cf556f8c6ecfad1fb7dd08fbb8d3a5ab693bf2320b2"
+}

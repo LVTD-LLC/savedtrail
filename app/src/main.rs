@@ -120,11 +120,24 @@ async fn run(
     #[cfg(feature = "qdrant")]
     let vectors = if let Some(config) = app::vectors::Config::from_env()? {
         let client = app::vectors::Client::new(config)?;
-        client.ensure_collection().await?;
+        // Qdrant can still be starting when the app does (a first deploy, a host reboot).
+        let mut attempts = 0;
+        while let Err(error) = client.ensure_collection().await {
+            attempts += 1;
+            anyhow::ensure!(attempts < 10, "{error:#}");
+            tracing::warn!(%error, "Qdrant is not ready; retrying");
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
         Some(client)
     } else {
         None
     };
+    #[cfg(feature = "qdrant")]
+    let semantic = app::search::semantic::Semantic::from_env(vectors.is_some())?;
+    #[cfg(feature = "qdrant")]
+    if let (Some(vectors), Some(_)) = (&vectors, &semantic) {
+        app::search::semantic::prepare(vectors).await?;
+    }
     #[cfg_attr(not(feature = "auth"), allow(unused_mut))]
     let (mut state, app) = app::build_configured(
         cfg,
@@ -141,6 +154,10 @@ async fn run(
         vectors,
     );
     drop(app);
+    #[cfg(feature = "qdrant")]
+    {
+        std::sync::Arc::get_mut(&mut state).expect("unique state").semantic = semantic;
+    }
     #[cfg(feature = "auth")]
     {
         let email = app::verification::Client::from_env(&state.cfg.site_url)?;
@@ -170,6 +187,12 @@ async fn run(
             tokio::spawn(app::verification::cleanup(state.pool.clone())),
             tokio::spawn(app::sync::run(state.clone())),
         ];
+        #[cfg(feature = "qdrant")]
+        let tasks = {
+            let mut tasks = tasks;
+            tasks.push(tokio::spawn(app::search::semantic::run(state.clone())));
+            tasks
+        };
         #[cfg(feature = "api")]
         let tasks = {
             let mut tasks = tasks;

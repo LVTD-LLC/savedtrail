@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE search_queue SET due_at = now() + interval '10 minutes', attempts = attempts + 1\n         WHERE bookmark_id IN (\n             SELECT bookmark_id FROM search_queue WHERE due_at <= now()\n             ORDER BY queued_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)\n         RETURNING bookmark_id, user_id, version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bookmark_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "search_queue",
+            "name": "bookmark_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "search_queue",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "search_queue",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f24a408f6cec33d4906a1bb45d26c283cfd689fd47ee1954245d90ec60c2ae38"
+}

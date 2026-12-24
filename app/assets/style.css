@@ -400,6 +400,8 @@ img.account-avatar { object-fit: cover; }
 .entry-context, .entry-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin-top: 7px; font-size: 14px; line-height: 1.5; }
 .entry-context { border-left: 2px solid currentColor; padding-left: 9px; }
 .entry-preview { color: var(--fg-muted); }
+.entry-passage { -webkit-line-clamp: 3; }
+.entry-passage mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 .bookmark-tag { display: inline-block; vertical-align: middle; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); border-radius: 12px; padding: 2px 9px; margin: 8px 5px 0 0; font-size: 12px; }
 .entries li { border-bottom: 1px solid var(--border); }
 .entries a { display: grid; align-items: center; grid-template-columns: 28px minmax(0,1fr) 100px 106px 22px; gap: 18px; padding: 19px 6px; }

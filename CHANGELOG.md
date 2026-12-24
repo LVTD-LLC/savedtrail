@@ -1,5 +1,7 @@
 # Changelog
 
+- Search by meaning as well as by words, in Library, REST and MCP. Describe what you remember ("that open-source alternative to Vercel") and the best matches come first: bookmarks with every word, then partial matches, then bookmarks about the same thing in other words. Each result shows the passage that matched, taken from your notes, the description or anywhere in the imported text, and the API and MCP return it as `passage`. Existing bookmarks are indexed in the background after the deploy. YouTube links stay keyword-only and on the website. Embeddings come from OpenRouter and are stored in our own Qdrant; the privacy page says what is sent.
+
 - Retire YouTube playlist and liked video imports. Keep personal notes, tags, pasted text and separately saved links in the library. Google sign-in is unchanged.
 
 - The homepage preview image has alt text that matches the words in the picture again.

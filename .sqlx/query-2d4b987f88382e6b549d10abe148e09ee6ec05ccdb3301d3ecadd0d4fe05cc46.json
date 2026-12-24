@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.bookmark_id AS \"bookmark_id!\", i.source AS \"source!\", i.context AS \"context!\",\n             i.description AS \"description!\",\n             left(i.content, 200000) AS \"content!\",\n             p.body AS \"nearest?\"\n           FROM saved_items i\n           LEFT JOIN unnest($3::uuid[], $4::int[]) AS n(bookmark_id, ordinal) ON n.bookmark_id = i.bookmark_id\n           LEFT JOIN saved_passages p\n             ON (p.bookmark_id, p.ordinal) = (n.bookmark_id, n.ordinal) AND p.user_id = i.user_id\n           WHERE i.user_id = $1 AND i.bookmark_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bookmark_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "bookmark_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "context!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "context"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "content!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "nearest?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_passages",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "2d4b987f88382e6b549d10abe148e09ee6ec05ccdb3301d3ecadd0d4fe05cc46"
+}

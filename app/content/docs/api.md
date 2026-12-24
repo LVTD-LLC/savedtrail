@@ -23,10 +23,12 @@ Extension X imports only appear once `x_status` is `ready`. For other links it i
 
 Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
 
-- **q** — All words must match across bookmark fields, save and publication dates or GitHub metadata, ignoring case. Omit for recent links.
+- **q** — What to find: a description such as `open-source alternative to Vercel`, or exact words. Results are ranked, best first. Bookmarks containing every word (in any bookmark field, save or publication date, or GitHub metadata, ignoring case) rank highest, followed by bookmarks with some of the words and bookmarks that match by meaning. Omit for recent links, newest first.
 - **source** — `github`, `raindrop`, `x`, `reddit`, `chrome` or `manual`. Omit to search all supported sources.
 - **limit** — 1 to 100. Defaults to 100.
 - **page** — Starts at 1. If the response includes `X-Next-Page`, use that number with the same filters and limit.
+
+With `q`, each result has a `passage`: the part of your notes, the description or the imported text that matched. It is empty when only the title, link or tags matched.
 
 Each entry in `origins` records a source and save time. GitHub entries can also include `homepage`, `language` and `license` (SPDX). Search across them with `q`, for example `q=rust+mit+cli`.
 
