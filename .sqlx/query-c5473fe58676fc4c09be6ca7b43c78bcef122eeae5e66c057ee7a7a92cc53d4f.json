@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH wanted AS (\n            -- Any of the words: \"open source alternative\" also finds pages with two of the three.\n            SELECT NULLIF(replace(plainto_tsquery('english', $3)::text, ' & ', ' | '), '')::tsquery AS any_word,\n              ARRAY(SELECT quote_literal(lexeme)::tsquery FROM unnest(to_tsvector('english', $3))) AS words\n        )\n        SELECT bookmark_id AS id, exact AS \"exact!\", rank AS \"rank!\" FROM (\n            SELECT i.bookmark_id, i.saved_at, i.url,\n              NOT EXISTS (\n                SELECT FROM unnest($4::text[]) AS term\n                WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                    published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n                AND strpos(lower(content), lower(term)) = 0\n                AND NOT EXISTS (\n                  SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n                  AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n                )\n              ) AS exact,\n              -- How many of the words are present, then how prominently (0 to 1).\n              CASE WHEN i.search_document @@ w.any_word THEN (\n                  (SELECT count(*) FROM unnest(w.words) AS word WHERE i.search_document @@ word)\n                  + ts_rank_cd(i.search_document, w.any_word, 33))::real ELSE 0 END AS rank\n            FROM saved_items i LEFT JOIN x_posts x USING(user_id,url) CROSS JOIN wanted w\n            WHERE i.user_id = $1 AND (x.status IS NULL OR x.status='ready')\n              AND ($6 OR i.url !~* $7)\n              AND ($2 = '' OR lower(i.source) = $2 OR EXISTS (\n                SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n              ))\n        ) found\n        WHERE exact OR rank > 0 OR bookmark_id = ANY($5)\n        ORDER BY (bookmark_id = ANY($5)) DESC, exact DESC, rank DESC, saved_at DESC, url LIMIT $8\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "saved_items",
+            "name": "bookmark_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "exact!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "rank!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "UuidArray",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "c5473fe58676fc4c09be6ca7b43c78bcef122eeae5e66c057ee7a7a92cc53d4f"
+}

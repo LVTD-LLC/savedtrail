@@ -418,7 +418,7 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(32), "expected migrations 0001..0032");
+    assert_eq!(latest, Some(33), "expected migrations 0001..0033");
     sqlx::query("SELECT user_id, sealed, expires_at FROM raindrop_connections LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT session_hash, state_hash, expires_at FROM raindrop_flows LIMIT 0")
         .execute(&pool)
@@ -1845,7 +1845,7 @@ async fn retiring_youtube_preserves_personal_content_and_other_sources(pool: PgP
     let app = app(pool);
     let (status, _, page) = send(&app, get("/library?q=pasted", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("Pasted words"));
+    assert!(page.contains("<mark>Pasted</mark> words"));
 }
 
 #[cfg(feature = "auth")]
@@ -2046,7 +2046,12 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
         ),
     )
     .await;
-    assert_eq!(found["result"]["structuredContent"]["items"], items);
+    // The same bookmark either way; the passage follows the words that were asked for.
+    assert_eq!(items[0]["passage"], "conference-Mine");
+    let mut by_tool = found["result"]["structuredContent"]["items"].clone();
+    assert_eq!(by_tool[0]["passage"], "Fieldwork observations");
+    by_tool[0]["passage"] = items[0]["passage"].clone();
+    assert_eq!(by_tool, items);
     let text = found["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("https://example.com") && !text.contains("Theirs"));
     assert!(text.contains("maps.example.org") && text.contains("C++") && text.contains("MIT"));
@@ -3157,6 +3162,60 @@ async fn rejected_passkey_assertions_leave_sessions_and_credential_state_unchang
 }
 
 #[cfg(feature = "auth")]
+#[cfg(feature = "auth")]
+#[sqlx::test(migrations = "../migrations")]
+async fn search_puts_the_best_match_first_and_shows_the_matching_passage(pool: PgPool) {
+    let (user, cookie) = settings_user(&pool, "seeker@example.com").await;
+    let buried =
+        format!("{}We moved to Coolify last spring. {}", "Intro text. ".repeat(900), "Outro text. ".repeat(50));
+    for (path, title, content, days) in [
+        ("coolify", "Coolify", "An open-source and self-hostable alternative to Vercel and Heroku.", 30),
+        ("pricing", "Vercel pricing explained", "Plans and limits.", 20),
+        ("rock", "Alternative rock playlist", "Songs from the nineties.", 10),
+        ("bread", "Sourdough", "Flour, water, salt.", 2),
+        ("journal", "Team journal", buried.as_str(), 1),
+    ] {
+        sqlx::query!(
+            "INSERT INTO saved_items(user_id,url,title,source,content,saved_at)
+             VALUES ($1,$2,$3,'Raindrop',$4,now() - make_interval(days => $5))",
+            user.id,
+            format!("https://example.com/{path}"),
+            title,
+            content,
+            days
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let app = app(pool);
+    // A description, not keywords: no bookmark has every word, so the one with most of them leads
+    // although it is the oldest, and unrelated bookmarks stay out.
+    let asked = "/library?q=that+open-source+alternative+to+Vercel";
+    let (_, _, page) = send(&app, get(asked, Some(&cookie))).await;
+    let at = |title: &str| page.find(&format!("<strong>{title}</strong>"));
+    assert!(at("Coolify").unwrap() < at("Vercel pricing explained").unwrap());
+    assert!(at("Coolify").unwrap() < at("Alternative rock playlist").unwrap());
+    assert!(at("Sourdough").is_none() && at("Team journal").is_none());
+    assert!(page.contains(
+        "An <mark>open-source</mark> and self-hostable <mark>alternative</mark> to <mark>Vercel</mark> and Heroku."
+    ));
+    // Ranked results page like any other list.
+    let (_, _, first) = send(&app, get(&format!("{asked}&limit=1"), Some(&cookie))).await;
+    assert!(first.contains("<strong>Coolify</strong>") && !first.contains("playlist") && first.contains("page=2"));
+    let (_, _, third) = send(&app, get(&format!("{asked}&limit=1&page=3"), Some(&cookie))).await;
+    assert!(!third.contains("<strong>Coolify</strong>") && !third.contains("Next →") && third.contains("Previous"));
+    // The passage comes from wherever the words are, however far into the page.
+    let (_, _, deep) = send(&app, get("/library?q=coolify+spring", Some(&cookie))).await;
+    assert!(deep.contains("We moved to <mark>Coolify</mark> last <mark>spring</mark>."), "{deep}");
+    assert!(deep.find("<strong>Team journal</strong>").unwrap() < deep.find("<strong>Coolify</strong>").unwrap());
+    let (_, _, none) = send(&app, get("/library?q=zeppelin", Some(&cookie))).await;
+    assert!(none.contains("No bookmarks found."));
+    // Without a search the library is still newest first, with no passage.
+    let (_, _, recent) = send(&app, get("/library", Some(&cookie))).await;
+    assert!(recent.find("Team journal").unwrap() < recent.find("Sourdough").unwrap() && !recent.contains("<mark>"));
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn library_first_navigation_and_search(pool: PgPool) {
     let (_, cookie) = settings_user(&pool, "reader@example.com").await;
@@ -3307,7 +3366,7 @@ async fn chrome_capture_keeps_source_content_separate_from_private_context(pool:
     let clean = format!("{base}&page_markdown=true&content=Clean+**copy**");
     assert_eq!(send(&app, form(path, &clean, Some(&cookie))).await.0, StatusCode::OK);
     let list = send(&app, get("/library?q=clean", Some(&cookie))).await.2;
-    assert!(list.contains("Clean copy") && !list.contains("**copy**"));
+    assert!(list.contains("<mark>Clean</mark> copy") && !list.contains("**copy**"));
     let detail = send(&app, get(bookmark_path(&list), Some(&cookie))).await.2;
     assert!(detail.contains("Clean <strong>copy</strong>") && detail.contains("My thoughts</textarea>"));
     assert!(!detail.contains("fieldwork"));
@@ -3635,7 +3694,9 @@ async fn reddit_saved_batches_keep_text_and_merge_with_existing_bookmarks(pool: 
     assert!(page.contains("Why Rust (edited)") && page.contains("Mine") && page.contains("Because safety."));
     assert!(!send(&app, get("/library?source=reddit", Some(&other))).await.2.contains("Why Rust"));
     let (_, _, found) = send(&app, get("/library?q=safety+r/rust+ferris", Some(&cookie))).await;
-    assert!(found.contains("Why Rust (edited)") && !found.contains("Comment on"));
+    // The post has every word and leads; the comment shares one and follows.
+    assert!(found.find("Why Rust (edited)").unwrap() < found.find("Comment on").unwrap());
+    assert!(found.contains("Because <mark>safety</mark>."));
     let id = sqlx::query_scalar!("SELECT bookmark_id FROM saved_items WHERE user_id=$1 AND url=$2", user.id, post)
         .fetch_one(&pool)
         .await

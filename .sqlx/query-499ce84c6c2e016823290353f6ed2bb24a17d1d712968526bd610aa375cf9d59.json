@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET context='for the weekend' WHERE bookmark_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "499ce84c6c2e016823290353f6ed2bb24a17d1d712968526bd610aa375cf9d59"
+}

@@ -1,4 +1,4 @@
-mod markdown_view;
+pub(crate) mod markdown_view;
 
 use crate::{AppError, SharedState, views};
 use app_auth::CurrentUser;
@@ -39,6 +39,9 @@ pub struct Item {
     show_content: bool,
     /// Text imported from the saved item, independent of the owner's notes.
     pub content: String,
+    /// The part of the notes, description or imported text that best matches `q`.
+    /// Empty without `q`, or when only the title, link or tags matched.
+    pub passage: String,
     pub x_status: Option<String>,
     pub x_media: Vec<String>,
     pub context: String,
@@ -94,7 +97,8 @@ impl Search {
 
 // Keep saved video links private to the website, including annotated links
 // retained when the import was retired.
-const YOUTUBE_URL: &str = r"^https?://([^. /]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\.?(:[0-9]+)?(/|$)";
+pub(crate) const YOUTUBE_URL: &str =
+    r"^https?://([^. /]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\.?(:[0-9]+)?(/|$)";
 
 enum Audience {
     Website,
@@ -147,10 +151,21 @@ async fn lookup(
         ));
     }
     let offset = i64::from(page - 1) * i64::from(limit);
+    // A search is ranked: pick the page's bookmarks first, then load them by id.
+    let ranked = if id.is_none() && !terms.is_empty() {
+        Some(rank(state, owner, &query.q, &terms, &source, website).await?)
+    } else {
+        None
+    };
+    let chosen: Option<Vec<Uuid>> = ranked
+        .as_ref()
+        .map(|ranked| ranked.order.iter().skip(offset as usize).take(limit as usize + 1).copied().collect());
+    let (filter, skip): (&[String], i64) = if chosen.is_some() { (&[], 0) } else { (&terms, offset) };
     let mut items = sqlx::query_as!(
         Item,
         r#"
         SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,
+          '' AS "passage!",
           CASE WHEN $6::uuid IS NULL THEN true ELSE
               (SELECT show_bookmark_content FROM users WHERE id=$1) END AS "show_content!",
           x.status AS "x_status?", COALESCE(x.media,'{}') AS "x_media!",
@@ -162,6 +177,7 @@ async fn lookup(
         FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)
         WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')
           AND ($7 OR url !~* $8)
+          AND ($9::uuid[] IS NULL OR bookmark_id = ANY($9))
           AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (
           SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
         ))
@@ -179,18 +195,166 @@ async fn lookup(
         "#,
         owner,
         source,
-        &terms,
+        filter,
         i64::from(limit) + 1,
-        offset,
+        skip,
         id,
         website,
-        YOUTUBE_URL
+        YOUTUBE_URL,
+        chosen.as_deref()
     )
     .fetch_all(&state.pool)
     .await?;
+    if let (Some(ranked), Some(chosen)) = (&ranked, &chosen) {
+        // A bookmark deleted since ranking is simply absent; the rest keep their order.
+        items.sort_by_key(|item| chosen.iter().position(|id| *id == item.bookmark_id));
+        let more = chosen.len() > limit as usize;
+        items.retain(|item| !more || item.bookmark_id != chosen[limit as usize]);
+        explain(state, owner, &query.q, ranked, &mut items).await?;
+        return Ok(Results { items, page, next_page: more.then_some(page + 1) });
+    }
     let next_page = (items.len() > limit as usize).then_some(page + 1);
     items.truncate(limit as usize);
     Ok(Results { items, page, next_page })
+}
+
+/// Sources whose imported text is Markdown (READMEs, Reddit posts, captured pages).
+pub(crate) fn is_markdown(source: &str) -> bool {
+    matches!(source, "GitHub" | "Reddit" | "Manual")
+}
+
+/// Bookmarks matching a search, best first, with the passage that matched by meaning.
+struct Ranked {
+    order: Vec<Uuid>,
+    /// Bookmark and the ordinal of its nearest passage.
+    nearest: Vec<(Uuid, i32)>,
+}
+
+/// Results past this many are not reachable by paging; refine the search instead.
+const MAX_RANKED: i64 = 1000;
+
+/// Rank every bookmark the audience may see. Three signals are fused
+/// (`search::fuse`): all words present anywhere (the previous behaviour),
+/// how many of the words are present and how prominently, and closeness in meaning
+/// when embeddings are configured.
+async fn rank(
+    state: &SharedState,
+    owner: Uuid,
+    q: &str,
+    terms: &[String],
+    source: &str,
+    website: bool,
+) -> Result<Ranked, AppError> {
+    #[cfg(feature = "qdrant")]
+    let (nearest, strengths): (Vec<(Uuid, i32)>, Vec<f32>) = crate::search::semantic::nearest(state, owner, q)
+        .await
+        .into_iter()
+        .map(|found| ((found.bookmark_id, found.ordinal), found.strength))
+        .unzip();
+    #[cfg(not(feature = "qdrant"))]
+    let (nearest, strengths): (Vec<(Uuid, i32)>, Vec<f32>) = (Vec::new(), Vec::new());
+    let nearest_ids: Vec<Uuid> = nearest.iter().map(|found| found.0).collect();
+    // Filler ("that … I saw a few months ago") must not pull in bookmarks that share only those words.
+    let about = crate::search::terms(q).join(" ");
+    let about = if about.is_empty() { q } else { about.as_str() };
+    let candidates = sqlx::query_as!(
+        crate::search::Candidate,
+        r#"
+        WITH wanted AS (
+            -- Any of the words: "open source alternative" also finds pages with two of the three.
+            SELECT NULLIF(replace(plainto_tsquery('english', $3)::text, ' & ', ' | '), '')::tsquery AS any_word,
+              ARRAY(SELECT quote_literal(lexeme)::tsquery FROM unnest(to_tsvector('english', $3))) AS words
+        )
+        SELECT bookmark_id AS id, exact AS "exact!", rank AS "rank!" FROM (
+            SELECT i.bookmark_id, i.saved_at, i.url,
+              NOT EXISTS (
+                SELECT FROM unnest($4::text[]) AS term
+                WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,
+                    published_at::date,array_to_string(tags,' '))), lower(term)) = 0
+                AND strpos(lower(content), lower(term)) = 0
+                AND NOT EXISTS (
+                  SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)
+                  AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0
+                )
+              ) AS exact,
+              -- How many of the words are present, then how prominently (0 to 1).
+              CASE WHEN i.search_document @@ w.any_word THEN (
+                  (SELECT count(*) FROM unnest(w.words) AS word WHERE i.search_document @@ word)
+                  + ts_rank_cd(i.search_document, w.any_word, 33))::real ELSE 0 END AS rank
+            FROM saved_items i LEFT JOIN x_posts x USING(user_id,url) CROSS JOIN wanted w
+            WHERE i.user_id = $1 AND (x.status IS NULL OR x.status='ready')
+              AND ($6 OR i.url !~* $7)
+              AND ($2 = '' OR lower(i.source) = $2 OR EXISTS (
+                SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2
+              ))
+        ) found
+        WHERE exact OR rank > 0 OR bookmark_id = ANY($5)
+        ORDER BY (bookmark_id = ANY($5)) DESC, exact DESC, rank DESC, saved_at DESC, url LIMIT $8
+        "#,
+        owner,
+        source,
+        about,
+        terms,
+        &nearest_ids,
+        website,
+        YOUTUBE_URL,
+        MAX_RANKED
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let semantic: Vec<(Uuid, f32)> = nearest_ids.iter().copied().zip(strengths).collect();
+    Ok(Ranked { order: crate::search::fuse(&candidates, &semantic), nearest })
+}
+
+/// Fill in the passage that explains each result on the page.
+async fn explain(
+    state: &SharedState,
+    owner: Uuid,
+    q: &str,
+    ranked: &Ranked,
+    items: &mut [Item],
+) -> Result<(), AppError> {
+    let ids: Vec<Uuid> = items.iter().map(|item| item.bookmark_id).collect();
+    let (near_ids, near_ordinals): (Vec<Uuid>, Vec<i32>) =
+        ranked.nearest.iter().filter(|found| ids.contains(&found.0)).copied().unzip();
+    // Whole text, not the list preview: the matching part can be far into a long page.
+    let texts = sqlx::query!(
+        r#"SELECT i.bookmark_id AS "bookmark_id!", i.source AS "source!", i.context AS "context!",
+             i.description AS "description!",
+             left(i.content, 200000) AS "content!",
+             p.body AS "nearest?"
+           FROM saved_items i
+           LEFT JOIN unnest($3::uuid[], $4::int[]) AS n(bookmark_id, ordinal) ON n.bookmark_id = i.bookmark_id
+           LEFT JOIN saved_passages p
+             ON (p.bookmark_id, p.ordinal) = (n.bookmark_id, n.ordinal) AND p.user_id = i.user_id
+           WHERE i.user_id = $1 AND i.bookmark_id = ANY($2)"#,
+        owner,
+        &ids,
+        &near_ids,
+        &near_ordinals
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let terms = crate::search::terms(q);
+    for mut text in texts {
+        // Passages are read as plain sentences, wherever the reader renders Markdown.
+        if is_markdown(&text.source) {
+            text.content = markdown_view::plain(&text.content);
+            text.nearest = text.nearest.as_deref().map(markdown_view::plain);
+        }
+        if let Some(item) = items.iter_mut().find(|item| item.bookmark_id == text.bookmark_id) {
+            item.passage = crate::search::explain(
+                &[&text.context, &text.content, &text.description],
+                text.nearest.as_deref(),
+                &terms,
+            );
+            // A bookmark with no text of its own is stored under its title, which is already shown.
+            if item.passage == item.title {
+                item.passage.clear();
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default, Deserialize)]
@@ -402,6 +566,23 @@ fn bookmark_form(url: &str, title: Option<&str>, tags: &str, context: &str) -> m
     }
 }
 
+/// A passage with the query's words marked.
+fn marked(passage: &str, terms: &[String]) -> maud::Markup {
+    let mut parts: Vec<(&str, bool)> = Vec::new();
+    let mut at = 0;
+    for (start, end) in crate::search::occurrences(passage, terms) {
+        parts.push((&passage[at..start], false));
+        parts.push((&passage[start..end], true));
+        at = end;
+    }
+    parts.push((&passage[at..], false));
+    html! {
+        @for (text, hit) in parts {
+            @if hit { mark { (text) } } @else { (text) }
+        }
+    }
+}
+
 pub(crate) fn symbol(source: &str) -> maud::Markup {
     match source {
         "GitHub" => views::pages::github_logo(),
@@ -530,6 +711,7 @@ pub async fn page(
     #[cfg(not(feature = "api"))]
     let _ = headers;
     let results = search(&state, user.id, &query, 30).await?;
+    let marks = crate::search::terms(&query.q);
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM saved_items LEFT JOIN x_posts x USING(user_id,url)
         WHERE user_id=$1 AND (x.status IS NULL OR x.status='ready')"#,
@@ -545,7 +727,7 @@ pub async fn page(
             }
             form class="lookup" role="search" method="get" action="/library" {
                 svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" { circle cx="10" cy="10" r="7" {} path d="m15 15 6 6" {} }
-                input type="search" name="q" aria-label="Search bookmarks" placeholder="Search links, content, tags or context" value=(query.q) maxlength="1024";
+                input type="search" name="q" aria-label="Search bookmarks" placeholder="Describe what you remember, or type a few words" value=(query.q) maxlength="1024";
                 @if !query.source.is_empty(){input type="hidden" name="source" value=(query.source);}
                 @if !query.q.is_empty(){a href=(Search::default().link(&query.source,1)) aria-label="Clear search" { "×" }}
                 button type="submit" { "Search" }
@@ -583,7 +765,10 @@ pub async fn page(
                                     strong { (item.title) }
                                     small { (item.url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')) }
                                     @if !item.context.is_empty(){span class="entry-context" {(item.context)}}
-                                    @if item.source == "GitHub" {
+                                    @if !item.passage.is_empty() {
+                                        span class="entry-preview entry-passage" {(marked(&item.passage, &marks))}
+                                        @if item.source != "GitHub" && !item.description.is_empty() {small {(item.description)}}
+                                    } @else if item.source == "GitHub" {
                                         @if !item.description.is_empty() {
                                             span class="entry-preview" {(item.description)}
                                         } @else {

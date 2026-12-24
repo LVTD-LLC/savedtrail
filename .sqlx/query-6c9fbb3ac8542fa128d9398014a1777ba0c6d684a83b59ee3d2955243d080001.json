@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE saved_items SET content='Now about baking bread.' WHERE bookmark_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c9fbb3ac8542fa128d9398014a1777ba0c6d684a83b59ee3d2955243d080001"
+}

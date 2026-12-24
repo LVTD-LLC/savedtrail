@@ -46,6 +46,8 @@ app/                 The product. Edit freely.
   src/jobs.rs          background job kinds and their registry (example: welcome email)
   src/billing.rs       optional hosted Stripe Checkout, subscriptions, portal and signed webhooks
   src/vectors.rs       optional Qdrant vector search: runtime Config, REST client, per-user scoping
+  src/search.rs        bookmark search ranking: fusing keyword and semantic matches, choosing the passage shown
+    search/semantic.rs   embeddings through OpenRouter (OPENROUTER_API_KEY), passage chunking, the `search_queue` indexer
   src/errors.rs        Markdown 404 body; uses core HTTP content negotiation
   src/og.rs            per-page social cards for blog and docs: rendered once per process, served at /og/…
   src/structured_data.rs startup-rendered JSON-LD identity and public page metadata; no private routes
@@ -317,10 +319,53 @@ private text. Point ids are UUIDs. Account deletion enqueues
 no-op when Qdrant is not configured in that process. Embeddings are the
 product's concern: the module never calls a model.
 
+The product's use of it is search by meaning, below. The module itself
+still never calls a model.
+
 Tests (`app/src/vectors/tests.rs`) run against an in-process double of the
 REST endpoints and never contact a real server. Run the done checks plus
 clippy, tests and offline checks with `--features qdrant`,
 `--no-default-features --features qdrant` and `--all-features`.
+
+## Bookmark search
+
+One search serves the library page, `GET /api/v1/items` and the MCP tool:
+`library::lookup`. Without `q` it lists newest first. With `q` it ranks
+(`library::rank`, `search::fuse`) three signals by reciprocal rank fusion:
+bookmarks containing every word as a substring (the original behaviour, kept
+so fragments, dates and GitHub metadata still match), bookmarks ranked by how
+many of the query's meaningful words they contain (`saved_items.search_document`,
+a stored `tsvector` from migration 0033), and bookmarks whose passages are
+closest in meaning. Every result gets a `passage` (`search::explain`): the
+stretch of notes, description or imported text with most query words, or the
+nearest stored passage. Keep the three surfaces on this one function, and
+keep every candidate query behind the same owner, source, X-status and
+YouTube filters: semantic matches are only ids until that SQL admits them.
+
+Search by meaning is optional at runtime: it needs Qdrant and
+`OPENROUTER_API_KEY` (`EMBEDDINGS_MODEL`, default
+`openai/text-embedding-3-small`; `EMBEDDINGS_MIN_SCORE`, default 0.3). The key
+without Qdrant fails startup; without the key, or when a provider fails
+during a search, results come from keywords alone. Never make a search fail
+because embeddings are unavailable.
+
+Indexing never runs on a request. Triggers on `saved_items` put changed and
+deleted bookmarks in `search_queue`; `search::semantic::run` (worker role)
+leases a batch, embeds it and writes Qdrant points whose payload holds only
+`bookmark_id` and `ordinal`. Passage text lives in `saved_passages`. Point
+ids are derived from the bookmark and ordinal, so retries overwrite. A queue
+row is deleted only at the version that was read. New write paths need no
+code here. Do not add columns that search reads without adding them to the
+0033 trigger condition and the generated column in a new migration.
+
+YouTube links are never sent to the embedding provider (the same
+`library::YOUTUBE_URL` rule that hides them from the API and MCP), text sent
+to OpenRouter carries no account details, the request asks for providers
+that do not retain data, and errors are logged without request or response
+bodies. The privacy page lists OpenRouter; keep it in sync. Changing the
+model means a new `QDRANT_COLLECTION` and queueing every bookmark again
+(`docs/operating/qdrant.md`). Tests use the in-process doubles in
+`app/src/search/semantic/tests.rs`, never a real provider.
 
 ## Account settings
 

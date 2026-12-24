@@ -79,6 +79,11 @@ fn markdown<'a>(source: &'a str, page: Option<&'a Url>) -> impl Iterator<Item = 
 }
 
 pub(super) fn preview(source: &str) -> String {
+    plain(source).chars().take(280).collect()
+}
+
+/// Markdown as the words a reader sees: no markup, link targets, images or HTML.
+pub(crate) fn plain(source: &str) -> String {
     let mut text = String::new();
     for event in markdown(source, None) {
         match event {
@@ -89,7 +94,7 @@ pub(super) fn preview(source: &str) -> String {
             _ => {}
         }
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(280).collect()
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // Older saves can contain account actions. Never activate these in the reader.

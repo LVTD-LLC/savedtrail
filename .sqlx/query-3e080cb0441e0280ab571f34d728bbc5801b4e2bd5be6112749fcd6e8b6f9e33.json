@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          CASE WHEN $6::uuid IS NULL THEN true ELSE\n              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS \"show_content!\",\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END AS \"content!\",\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          AND ($7 OR url !~* $8)\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
+  "query": "\n        SELECT bookmark_id,title,url,source,saved_at,context,author,description,tags,published_at,updated_at,\n          '' AS \"passage!\",\n          CASE WHEN $6::uuid IS NULL THEN true ELSE\n              (SELECT show_bookmark_content FROM users WHERE id=$1) END AS \"show_content!\",\n          x.status AS \"x_status?\", COALESCE(x.media,'{}') AS \"x_media!\",\n          CASE WHEN $6::uuid IS NULL THEN left(i.content,10000) ELSE i.content END AS \"content!\",\n          COALESCE((SELECT jsonb_agg(jsonb_build_object(\n            'source',o.source,'saved_at',o.saved_at,\n            'homepage',o.homepage,'language',o.language,'license',o.license) ORDER BY o.saved_at DESC,o.source,o.external_id)\n            FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)), '[]') AS \"origins!: _\"\n        FROM saved_items i LEFT JOIN x_posts x USING(user_id,url)\n        WHERE user_id = $1 AND (x.status IS NULL OR x.status='ready')\n          AND ($7 OR url !~* $8)\n          AND ($9::uuid[] IS NULL OR bookmark_id = ANY($9))\n          AND ($6 IS NULL OR bookmark_id=$6) AND ($2 = '' OR lower(source) = $2 OR EXISTS (\n          SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url) AND lower(o.source)=$2\n        ))\n          AND NOT EXISTS (\n            SELECT FROM unnest($3::text[]) AS term\n            WHERE strpos(lower(concat_ws(' ',title,url,source,context,saved_at::date,author,description,\n                published_at::date,array_to_string(tags,' '))), lower(term)) = 0\n            AND strpos(lower(content), lower(term)) = 0\n            AND NOT EXISTS (\n              SELECT FROM save_origins o WHERE (o.user_id,o.url)=(i.user_id,i.url)\n              AND strpos(lower(concat_ws(' ',o.source,o.saved_at::date,o.homepage,o.language,o.license)),lower(term)) > 0\n            )\n          )\n        ORDER BY saved_at DESC, url LIMIT $4 OFFSET $5\n        ",
   "describe": {
     "columns": [
       {
@@ -126,12 +126,18 @@
       },
       {
         "ordinal": 11,
+        "name": "passage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
         "name": "show_content!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "x_status?",
         "type_info": "Text",
         "origin": {
@@ -142,19 +148,19 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "x_media!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "content!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "origins!: _",
         "type_info": "Jsonb",
         "origin": "Expression"
@@ -169,7 +175,8 @@
         "Int8",
         "Uuid",
         "Bool",
-        "Text"
+        "Text",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -185,11 +192,12 @@
       true,
       false,
       null,
+      null,
       false,
       null,
       null,
       null
     ]
   },
-  "hash": "9ebbaf541825e1b01bd24e83a927b91d93fd5364fba00fdb3fa986575c7a8d25"
+  "hash": "3e080cb0441e0280ab571f34d728bbc5801b4e2bd5be6112749fcd6e8b6f9e33"
 }

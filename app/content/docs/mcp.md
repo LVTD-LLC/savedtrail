@@ -21,12 +21,12 @@ AI agents cannot access YouTube links through MCP. Sign in to [your library](/li
 Call `search_saved_items`. No arguments returns the ten most recent saves. For a targeted search:
 
 ```json
-{"q":"rust database","source":"github","limit":10,"page":1}
+{"q":"open-source alternative to Vercel","source":"github","limit":10,"page":1}
 ```
 
-All words must appear somewhere in the title, URL, source, save or publication date, tags, author, description, project websites, programming languages, licenses, imported text or personal context, in any order. Matching ignores case. Try fewer words if there are no matches. Omit `source` to search all supported sources or choose `github`, `raindrop`, `x`, `reddit`, `chrome` or `manual`.
+Describe what you remember or give exact words. Results are ranked, best first. Bookmarks with every word somewhere in the title, URL, source, save or publication date, tags, author, description, project websites, programming languages, licenses, imported text or personal context rank highest. Bookmarks with some of the words, and bookmarks that match by meaning without sharing a word, follow. Matching ignores case. Omit `source` to search all supported sources or choose `github`, `raindrop`, `x`, `reddit`, `chrome` or `manual`.
 
-Each match includes the title, original URL, source, author, description, combined `tags`, personal `context`, a preview of imported `content`, and save, publication and update times. The `origins` list gives each import’s source and save time, plus any GitHub website, language and license. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
+Each match includes the title, original URL, source, author, description, combined `tags`, personal `context`, a preview of imported `content`, the `passage` that matched the search, and save, publication and update times. The `origins` list gives each import’s source and save time, plus any GitHub website, language and license. Use `next_page` with the same filters and limit (1–100) until it is null. Agents receive both readable text and structured results.
 
 For GitHub's own filters, see [how to search your GitHub stars](/blog/search-github-stars).
 
