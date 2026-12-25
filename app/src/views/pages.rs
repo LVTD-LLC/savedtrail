@@ -5,7 +5,7 @@ pub fn home() -> Markup {
         section class="hero screen" {
             h1 { "Find it again." br; span class="screen-title-soft" { "Wherever you saved it." } }
             p class="lede" {
-                "Search your saved links in one private library. Find a page by its title, a tag or a word you remember."
+                "Search your saved links in one private library. Type a word you remember, or describe the page in your own words."
             }
             div class="cta" {
                 @if cfg!(feature = "auth") {
@@ -22,7 +22,7 @@ pub fn home() -> Markup {
             h2 class="screen-title" { "Bring your saves together." }
             p class="screen-sub" {
                 "Import your public GitHub stars and Raindrop bookmarks. " (super::SITE_NAME)
-                " then checks for new ones every day. The Chrome extension imports your X bookmarks and saves the page you’re reading."
+                " then checks for new ones every day. The Chrome extension adds your Chrome bookmarks, X bookmarks and Reddit saved posts."
             }
         }
         @if cfg!(feature = "mcp") {
