@@ -50,7 +50,8 @@ pub fn home() -> Markup {
                 p class="screen-sub" {
                     "Want to search on the site itself? Read our guides to "
                     a href="/blog/search-chrome-bookmarks" { "searching Chrome bookmarks" } ", "
-                    a href="/blog/search-github-stars" { "searching your GitHub stars" } " and "
+                    a href="/blog/search-github-stars" { "searching your GitHub stars" } ", "
+                    a href="/blog/search-reddit-saved-posts" { "searching Reddit saved posts" } " and "
                     a href="/blog/search-youtube-playlist" { "searching a YouTube playlist" } "."
                 }
             }
