@@ -114,9 +114,13 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
     assert!(home.contains(&description));
     assert!(home.contains("property=\"og:url\" content=\"http://test.local/\""));
     #[cfg(all(feature = "blog", feature = "docs", feature = "mcp"))]
-    for path in
-        ["/docs/mcp", "/blog/search-chrome-bookmarks", "/blog/search-github-stars", "/blog/search-youtube-playlist"]
-    {
+    for path in [
+        "/docs/mcp",
+        "/blog/search-chrome-bookmarks",
+        "/blog/search-github-stars",
+        "/blog/search-reddit-saved-posts",
+        "/blog/search-youtube-playlist",
+    ] {
         assert!(home.contains(&format!("href=\"{path}\"")), "homepage must link {path}");
         assert_eq!(send(&app, get(path, None)).await.0, StatusCode::OK, "{path}");
     }

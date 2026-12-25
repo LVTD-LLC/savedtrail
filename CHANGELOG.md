@@ -1,5 +1,7 @@
 # Changelog
 
+- Publish a guide to searching Reddit saved posts: the community search, the data file for saves older than the list shows, and what the import can find. The homepage, Getting started and the Chrome bookmarks guide link to it.
+
 - Check migrations on every pull request in a temporary PostgreSQL database from PGSandbox: a copy of main's schema gets the new migrations applied, and a comment lists the tables, columns, indexes and constraints they changed. Pushes to main refresh the template the copies start from.
 
 - Publish a guide to searching Chrome bookmarks, with tests of the bookmark manager and the side panel, and a script that finds bookmarks by date and folder. The homepage and Getting started link to it.
