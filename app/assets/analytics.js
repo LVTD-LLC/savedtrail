@@ -30,7 +30,12 @@
                 var previousUser = posthog.get_property('$user_id');
                 if (previousUser && previousUser !== config.userId) posthog.reset(true);
                 if (config.userId) posthog.identify(config.userId);
-                if (config.webAnalytics === 'true') posthog.capture('$pageview');
+                if (config.webAnalytics !== 'true') return;
+                posthog.capture('$pageview');
+                // Which public page sends people to sign up. /sign-up itself is never tracked.
+                document.addEventListener('click', function (event) {
+                    if (event.target.closest('a[href="/sign-up"]')) posthog.capture('sign_up_link_clicked');
+                });
             }
         });
     };

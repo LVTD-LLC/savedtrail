@@ -1,5 +1,7 @@
 # Changelog
 
+- Count clicks on sign-up links from public pages in PostHog, so we can see which guides lead people to sign up. The event carries no form data, and the sign-up page itself is still not tracked.
+
 - Publish a guide to X bookmarks: where they went when X added History, how to search them by word, person or save date, and what the import can find. The homepage, Getting started and the Chrome and Reddit guides link to it. The privacy page now says how the extension reads X bookmarks and what it sends.
 
 - The homepage and its search description name Chrome bookmarks and Reddit saved posts, and say you can describe what you remember. The privacy page says author names are part of the text sent for search by meaning.

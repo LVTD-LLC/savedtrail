@@ -10,7 +10,7 @@ Configuration examples below use placeholders; provide your own ingestion token 
 
 ## Choose capabilities
 
-- **Web analytics** (`posthog-web`): browser pageviews, pageleaves, and Core Web Vitals.
+- **Web analytics** (`posthog-web`): browser pageviews, pageleaves, Core Web Vitals, and clicks on links to `/sign-up` (`sign_up_link_clicked`, public pages only).
 - **Product events** (`posthog-product`): successful sign-up, sign-in, and sign-out events, plus user profiles with UUID, email, and account creation date.
 - **Application logs** (`posthog-logs`): batched structured Rust logs.
 - **Request traces** (`posthog-traces`): sampled HTTP request spans with trace context propagation.
