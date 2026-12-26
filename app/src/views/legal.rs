@@ -9,7 +9,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
 pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "December 25, 2026";
+pub const UPDATED: &str = "December 26, 2026";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -131,7 +131,7 @@ pub fn privacy() -> Markup {
                     }
                     li {
                         strong { "Browser bookmarks. " }
-                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You can search this content. Apps you authorize can search saved pages except for YouTube links. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer. If you turn on bookmark sync in the extension, it sends the address, title, folder names and creation date of each Chrome bookmark and keeps them up to date until you turn sync off. Imported links stay in your library. If you start a Reddit import in the extension, it reads your saved list with your Reddit sign-in and sends each saved post’s or comment’s link, title, text, author, community and date, and the top comments under each saved post with their authors. We never receive your Reddit password or cookies."
+                        "When you save a web page with the Chrome extension, we store its address, title, any highlighted passage and up to 10,000 characters of page content as Markdown. This can include private text and image links from pages where you’re signed in. You can search this content. Apps you authorize can search saved pages except for YouTube links. When you view a saved page, your browser may load images directly from the original site. That site can see your IP address. We omit the referrer. If you turn on bookmark sync in the extension, it sends the address, title, folder names and creation date of each Chrome bookmark and keeps them up to date until you turn sync off. Imported links stay in your library. If you start a Reddit import in the extension, it reads your saved list with your Reddit sign-in and sends each saved post’s or comment’s link, title, text, author, community and date, and the top comments under each saved post with their authors. We never receive your Reddit password or cookies. If you start an X bookmark import, the extension reads your bookmark list with your X sign-in and sends us each post’s link, publication date and estimated save date. To do this it reads one X security cookie, which it sends only to X."
                     }
                 }
                 @if cfg!(feature = "api") {

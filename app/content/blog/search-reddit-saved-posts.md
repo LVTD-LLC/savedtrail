@@ -101,7 +101,7 @@ To match by meaning, SavedTrail automatically sends the words you search for, an
 
 If you have a few dozen saves and remember titles, Reddit's own list and `Ctrl+F` are enough.
 
-Not sure it was Reddit? See [how to search Chrome bookmarks](/blog/search-chrome-bookmarks) or [how to search your GitHub stars](/blog/search-github-stars).
+Not sure it was Reddit? See [how to search your X bookmarks](/blog/search-x-bookmarks), [Chrome bookmarks](/blog/search-chrome-bookmarks) or [how to search your GitHub stars](/blog/search-github-stars).
 
 ## How we checked this
 
