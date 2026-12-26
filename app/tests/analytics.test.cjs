@@ -10,6 +10,7 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
     const calls = [];
     let script;
     let options;
+    const listeners = {};
     const posthog = {
         init(token, config) {
             assert.equal(token, 'phc_test');
@@ -33,6 +34,7 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
             } },
             createElement(tag) { assert.equal(tag, 'script'); return {}; },
             head: { appendChild(element) { script = element; } },
+            addEventListener(type, listener) { listeners[type] = listener; },
         },
     };
     vm.runInNewContext(source, context);
@@ -40,7 +42,7 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
     assert.equal(script.src, production ? 'https://e.savedtrail.com/static/array.js' : 'https://eu-assets.i.posthog.com/static/array.js');
     assert.deepEqual(calls, [], 'loading the SDK must not block on tracking');
     script.onload();
-    return { calls, options };
+    return { calls, options, listeners };
 }
 
 test('anonymous visits keep their identity and capture exactly one pageview', () => {
@@ -83,6 +85,15 @@ test('without web analytics, never emits pageviews, pageleaves or Web Vitals', (
     assert.equal(options.capture_performance, false);
     assert.equal(options.enable_heatmaps, false);
     assert.equal(options.advanced_disable_feature_flags, true);
+});
+
+test('counts clicks on sign-up links and nothing else', () => {
+    const { calls, listeners } = load();
+    const clicked = link => ({ target: { closest: selector => selector === `a[href="${link}"]` ? {} : null } });
+    listeners.click(clicked('/sign-in'));
+    listeners.click(clicked('/sign-up'));
+    assert.deepEqual(calls, [['capture', '$pageview'], ['capture', 'sign_up_link_clicked']]);
+    assert.equal(load('', undefined, true, false).listeners.click, undefined);
 });
 
 test('never captures exceptions (PostHog error tracking is not used)', () => {
