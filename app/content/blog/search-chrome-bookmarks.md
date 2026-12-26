@@ -90,7 +90,7 @@ On Android, open your bookmarks from the three-dot menu and use the search bar a
 
 ## When it might not be a Chrome bookmark
 
-You may have starred the project on GitHub, saved the post on X or [saved it on Reddit](/blog/search-reddit-saved-posts). Then no Chrome search will find it.
+You may have starred the project on GitHub, [bookmarked the post on X](/blog/search-x-bookmarks) or [saved it on Reddit](/blog/search-reddit-saved-posts). Then no Chrome search will find it.
 
 We make SavedTrail for that. [Create an account](/sign-up), add the [Chrome extension](https://chromewebstore.google.com/detail/savedtrail/gnijbfgbelkppajeeemjecmpcjmknoid) and turn on bookmark sync. It copies your bookmarks into a private library and adds new ones while Chrome is open. GitHub stars, Raindrop bookmarks and X bookmarks can go in the same place.
 

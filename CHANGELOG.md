@@ -1,5 +1,7 @@
 # Changelog
 
+- Publish a guide to X bookmarks: where they went when X added History, how to search them by word, person or save date, and what the import can find. The homepage, Getting started and the Chrome and Reddit guides link to it. The privacy page now says how the extension reads X bookmarks and what it sends.
+
 - The homepage and its search description name Chrome bookmarks and Reddit saved posts, and say you can describe what you remember. The privacy page says author names are part of the text sent for search by meaning.
 
 - Publish a guide to searching Reddit saved posts: the community search, the data file for saves older than the list shows, and what the import can find. The homepage, Getting started and the Chrome bookmarks guide link to it.

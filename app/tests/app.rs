@@ -119,6 +119,7 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
         "/blog/search-chrome-bookmarks",
         "/blog/search-github-stars",
         "/blog/search-reddit-saved-posts",
+        "/blog/search-x-bookmarks",
         "/blog/search-youtube-playlist",
     ] {
         assert!(home.contains(&format!("href=\"{path}\"")), "homepage must link {path}");
