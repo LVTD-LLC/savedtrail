@@ -199,6 +199,25 @@ async fn legal_pages_render_and_list_only_enabled_services(pool: PgPool) {
     assert_eq!(privacy.contains("session replays"), cfg!(feature = "sentry-replay"));
 }
 
+/// The converter must stay usable without an account and never offer a way to upload the file.
+#[sqlx::test(migrations = "../migrations")]
+async fn bookmark_converter_is_public_and_runs_in_the_browser(pool: PgPool) {
+    let app = app(pool);
+    let path = app::views::tools::BOOKMARKS_CSV;
+    let (status, _, body) = send(&app, get(path, None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let main = body.split("<main").nth(1).unwrap().split("</main>").next().unwrap();
+    assert!(main.contains("type=\"file\"") && main.contains("/assets/bookmarks-csv.js"));
+    assert!(!main.contains("<form"), "the file must have nowhere to be sent");
+    assert!(body.contains(r#""@type":"WebApplication""#));
+    let (_, _, home) = send(&app, get("/", None)).await;
+    assert!(home.contains(&format!("href=\"{path}\"")));
+    let mut request = get(path, None);
+    request.headers_mut().insert(header::ACCEPT, "text/markdown".parse().unwrap());
+    let (_, _, markdown) = send(&app, request).await;
+    assert!(markdown.contains("# Convert bookmarks HTML to CSV"));
+}
+
 /// Search engines and AI assistants read these pages to check the business is real.
 #[sqlx::test(migrations = "../migrations")]
 async fn company_pages_expose_contact_and_public_metadata(pool: PgPool) {
@@ -1218,6 +1237,7 @@ async fn indexnow_matches_only_public_sitemap_pages(pool: PgPool) {
                 || path.starts_with("/blog/")
                 || app::views::company::PATHS.contains(&path.as_str())
                 || app::views::legal::PATHS.contains(&path.as_str())
+                || app::views::tools::PATHS.contains(&path.as_str())
         );
         assert_eq!(send(&router, get(path, None)).await.0, StatusCode::OK);
     }

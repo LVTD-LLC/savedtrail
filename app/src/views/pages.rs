@@ -56,6 +56,10 @@ pub fn home() -> Markup {
                     a href="/blog/search-youtube-playlist" { "searching a YouTube playlist" } "."
                 }
             }
+            p class="screen-sub" {
+                "Have a bookmarks file from your browser? "
+                a href=(super::tools::BOOKMARKS_CSV) { "Convert it to a spreadsheet" } "."
+            }
         }
     }
 }

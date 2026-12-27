@@ -1,5 +1,7 @@
 # Changelog
 
+- Add a free bookmarks HTML to CSV converter at `/tools/bookmarks-html-to-csv`. It lists the bookmarks in a file exported from Chrome, Firefox or another browser, filters them, finds links saved more than once and makes a CSV with folders and dates. The file is read in the browser and never uploaded. PostHog records visits and that a CSV was downloaded, never what is in the file, and error reporting is off on this page. The homepage, Getting started and the Chrome bookmarks guide link to it.
+
 - Count clicks on sign-up links from public pages in PostHog, so we can see which guides lead people to sign up. The event carries no form data, and the sign-up page itself is still not tracked.
 
 - Publish a guide to X bookmarks: where they went when X added History, how to search them by word, person or save date, and what the import can find. The homepage, Getting started and the Chrome and Reddit guides link to it. The privacy page now says how the extension reads X bookmarks and what it sends.
