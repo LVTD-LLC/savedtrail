@@ -1,36 +1,44 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { parse, csv, filter, timestamp } = require('../assets/bookmarks-csv.js');
+const { read, csv, filter, timestamp } = require('../assets/bookmarks-csv.js');
 
-// Written the way Chrome's bookmark_html_writer.cc does it: only quotes are escaped
-// in addresses, and "Other bookmarks" are at the top level without a folder.
-const chrome = [
-    '<!DOCTYPE NETSCAPE-Bookmark-file-1>',
-    '<!-- This is an automatically generated file.',
-    '     It will be read and overwritten.',
-    '     DO NOT EDIT! -->',
-    '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
-    '<TITLE>Bookmarks</TITLE>',
-    '<H1>Bookmarks</H1>',
-    '<DL><p>',
-    '    <DT><H3 ADD_DATE="1700000000" LAST_MODIFIED="1709648521" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>',
-    '    <DL><p>',
-    '        <DT><A HREF="https://example.com/a?x=1&copy=2" ADD_DATE="1709648521" ICON="data:image/png;base64,iVBORw0KGgo=">Tom &amp; Jerry &lt;b&gt; &quot;quoted&quot;, etc</A>',
-    '        <DT><H3 ADD_DATE="1700000000" LAST_MODIFIED="0">R&amp;D</H3>',
-    '        <DL><p>',
-    '            <DT><A HREF="https://example.org/wal" ADD_DATE="1709648521">Crème brûlée 雪</A>',
-    '            <DT><H3 ADD_DATE="1700000000" LAST_MODIFIED="0">Empty</H3>',
-    '            <DL><p>',
-    '            </DL><p>',
-    '        </DL><p>',
-    '        <DT><A HREF="javascript:alert(&quot;hi&quot;)" ADD_DATE="0">=SUM(A1)</A>',
-    '    </DL><p>',
-    '    <DT><A HREF="https://example.org/wal" ADD_DATE="1700000000"></A>',
-    '</DL><p>',
-].join('\r\n');
+// Just enough of the DOM for read(): elements with parents, siblings and text.
+function el(tag, attributes, ...children) {
+    const node = {
+        tagName: tag, nodeName: tag, parentElement: null,
+        childNodes: children.map(child => typeof child === 'string' ? { nodeName: '#text', textContent: child } : child),
+        getAttribute: name => attributes[name] ?? null,
+        get textContent() { return this.childNodes.map(child => child.textContent).join(''); },
+        get elements() { return this.childNodes.filter(child => child.tagName); },
+        get lastElementChild() { return this.elements.at(-1) ?? null; },
+        get previousElementSibling() { return sibling(this, -1); },
+        get nextElementSibling() { return sibling(this, 1); },
+        querySelectorAll() {
+            return this.elements.flatMap(child => [
+                ...(child.tagName === 'A' && child.getAttribute('href') !== null ? [child] : []), ...child.querySelectorAll(),
+            ]);
+        },
+    };
+    node.elements.forEach(child => { child.parentElement = node; });
+    return node;
+}
+function sibling(node, step) {
+    const all = node.parentElement?.elements ?? [];
+    return all[all.indexOf(node) + step] ?? null;
+}
+const link = (href, title, attributes = {}) => el('DT', {}, el('A', { href, ...attributes }, title));
+const folder = (name, ...items) => el('DT', {}, el('H3', {}, name), el('DL', {}, el('P', {}), ...items));
 
-test('reads titles, addresses, nested folders and dates from a Chrome file', () => {
-    const rows = parse(chrome);
+// The shape a browser gives Chrome's export. "Other bookmarks" are at the top level without a folder.
+const page = () => read(el('BODY', {}, el('H1', {}, 'Bookmarks'), el('DL', {}, el('P', {}),
+    folder('Bookmarks bar',
+        link('https://example.com/a?x=1&copy=2', ' Tom & Jerry\n <b> "quoted", etc ', { add_date: '1709648521' }),
+        folder('R&D', link('https://example.org/wal', 'Crème brûlée 雪', { add_date: '1709648521' }), folder('Empty')),
+        link('javascript:alert("hi")', '=SUM(A1)', { add_date: '0' })),
+    link('https://example.org/wal', '', { add_date: '1700000000' }))));
+
+test('reads titles, addresses, nested folders and dates', () => {
+    const rows = page();
     assert.deepEqual(rows.map(row => [row.title, row.url, row.folder]), [
         ['Tom & Jerry <b> "quoted", etc', 'https://example.com/a?x=1&copy=2', 'Bookmarks bar'],
         ['Crème brûlée 雪', 'https://example.org/wal', 'Bookmarks bar > R&D'],
@@ -42,34 +50,30 @@ test('reads titles, addresses, nested folders and dates from a Chrome file', () 
     assert.deepEqual(rows.map(row => row.repeated), [false, true, false, true]);
 });
 
-test('reads Firefox tags, separators and escaped addresses, and notes from other apps', () => {
-    const rows = parse(`<H1>Bookmarks Menu</H1>
-<DL><p>
-    <DT><A HREF="https://example.com/?a=1&amp;b=2" ADD_DATE="1709648521" SHORTCUTURL="k" TAGS="rust,web dev">One</A>
-    <DD>A note &amp; more
-    <HR>    <DT><H3 UNFILED_BOOKMARKS_FOLDER="true">Other Bookmarks</H3>
-    <DL><p>
-        <DT><A HREF='https://example.com/two' ADD_DATE="1709648521000">Two</A>
-    </DL><p>
-</DL>`);
+test('reads tags, notes, folder notes and other date styles', () => {
+    const rows = read(el('BODY', {}, el('DL', {},
+        link('https://example.com/one', 'One', { add_date: '1709648521', tags: 'rust,web dev' }),
+        el('DD', {}, 'A note, see ', el('A', { href: 'https://example.com/inside-note' }, 'this')),
+        el('DT', {}, el('H3', {}, 'Old')),
+        el('DD', {}, 'About the folder', el('DL', {}, link('https://example.com/two', 'Two', { time_added: '1709648521000' }))))));
     assert.deepEqual(rows.map(row => [row.url, row.folder, row.tags, row.notes]), [
-        ['https://example.com/?a=1&b=2', '', 'rust, web dev', 'A note & more'],
-        ['https://example.com/two', 'Other Bookmarks', '', ''],
+        ['https://example.com/one', '', 'rust, web dev', 'A note, see this'],
+        ['https://example.com/two', 'Old', '', ''],
     ]);
-    assert.equal(rows[1].added.getTime(), rows[0].added.getTime(), 'milliseconds are accepted');
+    assert.equal(rows[1].added.getTime(), rows[0].added.getTime());
     assert.match(csv(rows), /^\ufeffTitle,URL,Folder,Date added,Tags,Notes\r\n/);
 });
 
 test('writes a CSV that spreadsheets read as text', () => {
-    const lines = csv(parse(chrome)).split('\r\n');
+    const lines = csv(page()).split('\r\n');
     assert.equal(lines[0], '\ufeffTitle,URL,Folder,Date added');
-    assert.equal(lines[1].startsWith('"Tom & Jerry <b> ""quoted"", etc",https://example.com/a?x=1&copy=2,Bookmarks bar,2024-03-05 '), true);
+    assert.ok(lines[1].startsWith('"Tom & Jerry <b> ""quoted"", etc",https://example.com/a?x=1&copy=2,Bookmarks bar,2024-03-05 '));
     assert.equal(lines[3], '\'=SUM(A1),"javascript:alert(""hi"")",Bookmarks bar,');
     assert.equal(lines.length, 6);
 });
 
 test('filters by every word across title, address, folder and date', () => {
-    const rows = parse(chrome);
+    const rows = page();
     assert.equal(filter(rows, 'r&d crème', false).length, 1);
     assert.equal(filter(rows, timestamp(rows[0].added).slice(0, 7), false).length, 2);
     assert.equal(filter(rows, 'WAL', true).length, 2);
@@ -77,6 +81,6 @@ test('filters by every word across title, address, folder and date', () => {
     assert.equal(filter(rows, 'nothing-like-this', false).length, 0);
 });
 
-test('files without bookmarks give no rows', () => {
-    for (const text of ['', 'hello', '{"roots":{}}', '<a name="top">x</a>', '<DL><p></DL></DL></DL>']) assert.deepEqual(parse(text), []);
+test('a file without links gives no rows', () => {
+    assert.deepEqual(read(el('BODY', {}, 'hello', el('A', { name: 'top' }, 'x'))), []);
 });

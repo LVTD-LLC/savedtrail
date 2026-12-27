@@ -1,7 +1,7 @@
 //! Free tools that run entirely in the visitor's browser. Files people open here
 //! must never reach the server, analytics or error reports: `assets/sentry.js`
-//! skips `/tools/`, and `assets/analytics.js` records only page views and that a
-//! file was downloaded.
+//! skips `/tools/`, and `assets/analytics.js` records visits and that a file was
+//! downloaded, never its name or contents.
 
 use super::SITE_NAME;
 use crate::AppState;
@@ -12,7 +12,7 @@ pub const BOOKMARKS_CSV: &str = "/tools/bookmarks-html-to-csv";
 pub const PAGES: &[(&str, &str, &str)] = &[(
     BOOKMARKS_CSV,
     "Bookmarks HTML to CSV converter",
-    "Turn a bookmarks HTML file from Chrome, Firefox or another browser into a CSV with folders and dates. Search it here first. The file stays on your computer.",
+    "Turn a bookmarks HTML file from Chrome, Firefox or another browser into a CSV with folders and dates. The file stays on your device.",
 )];
 pub const PATHS: [&str; 1] = [PAGES[0].0];
 
@@ -30,13 +30,13 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                 div class="tool-pick" {
                     label for="bookmarks-file" { "Bookmarks HTML file" }
                     input id="bookmarks-file" type="file" accept=".html,.htm,text/html" data-file;
-                    p class="muted small" { "Or drop it here. The file is read on your computer and is not uploaded." }
+                    p class="muted small" { "Or drop it here. The file is read on your device and is not uploaded." }
                 }
                 p class="tool-status" data-status role="status" {}
                 div class="tool-results" data-results hidden {
+                    label class="tool-filter" for="bookmarks-search" { "Filter by title, address, folder or date" }
                     div class="tool-actions" {
-                        label class="visually-hidden" for="bookmarks-search" { "Filter bookmarks" }
-                        input id="bookmarks-search" type="search" placeholder="Filter by title, address, folder or date" autocomplete="off" data-search;
+                        input id="bookmarks-search" type="search" autocomplete="off" data-search;
                         button class="btn btn-primary" type="button" data-download { "Download CSV" }
                     }
                     label class="tool-check" data-repeated-label { input type="checkbox" data-repeated; "Only links saved more than once" }
@@ -46,7 +46,7 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                             tbody data-rows {}
                         }
                     }
-                    p class="muted small" data-shown role="status" {}
+                    p class="muted small" { span data-shown role="status" {} " Links open in a new tab." }
                 }
             }
             div class="prose" {
@@ -63,7 +63,7 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                         " on a Mac. Click " strong { "Import and Backup" } ", then " strong { "Export Bookmarks to HTML" } "."
                     }
                 }
-                p { "Other browsers and bookmark apps often export the same kind of HTML file. If yours has links in it, it should open here." }
+                p { "Other browsers and bookmark apps often export the same kind of HTML file. We tested files in the Chrome and Firefox formats. If another file has links in it, it should open here too, but check a few rows." }
                 h2 { "What is in the CSV" }
                 p { "Each bookmark is one row:" }
                 pre {
@@ -77,7 +77,7 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                     li { strong { "Date added" } " uses your computer's time zone. It is empty if the file has no date for that bookmark." }
                     li { strong { "Tags" } " and " strong { "Notes" } " are added as columns when your file has any. Firefox exports tags. Chrome has none." }
                 }
-                p { "If you type in the filter first, the CSV has only the bookmarks that match. That is a quick way to get one folder, one site or one month, such as " code { "2024-03" } "." }
+                p { "If you type in the filter first, the CSV has only the bookmarks that match. That is a quick way to get one folder, one site or one month, such as " code { "2024-03" } ". Look through the list first, because the filter finds your words in any column." }
                 h2 { "Things that look wrong but are not" }
                 ul {
                     li {
@@ -85,13 +85,13 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                         "In Chrome, they come from “Other bookmarks” or “Mobile bookmarks”. Chrome writes those two folders into the file without their names. Folders you made inside them keep theirs. Firefox does the same with “Bookmarks Menu”."
                     }
                     li {
-                        strong { "Some titles start with an apostrophe. " }
-                        "We add it when a title starts with " code { "=" } ", " code { "+" } ", " code { "-" } " or " code { "@" }
+                        strong { "Some cells start with an apostrophe. " }
+                        "We add it when the text starts with " code { "=" } ", " code { "+" } ", " code { "-" } " or " code { "@" }
                         ". A spreadsheet can run such text as a formula."
                     }
                     li {
-                        strong { "Some rows start with " code { "javascript:" } " or " code { "place:" } ". " }
-                        "The first kind is a bookmarklet and the second is a saved search from Firefox. Delete the rows if you do not need them."
+                        strong { "Some addresses start with " code { "javascript:" } " or " code { "place:" } ". " }
+                        "The first kind is a bookmark that runs a small script. The second is a saved search from Firefox. Delete the rows if you do not need them."
                     }
                 }
                 h2 { "Find links you saved twice" }
@@ -123,7 +123,7 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
                 }
                 h2 { "What we record" }
                 p {
-                    "The names, addresses and folders in your file never leave this page. We count visits to the page and how often someone downloads a CSV, as the " a href="/privacy" { "privacy policy" } " describes."
+                    "The names, addresses and folders in your file never leave this page. We record visits, page speed, clicks on sign-up links and that a CSV was downloaded. If you are signed in, these are linked to your account. The " a href="/privacy" { "privacy policy" } " has more."
                 }
             }
         }

@@ -505,6 +505,7 @@ p + .connection { border-top: 1px solid var(--border); margin-top: 20px; }
 .tool-status { font-weight: 500; overflow-wrap: anywhere; }
 .tool-status:not(:empty) { margin-top: 20px; }
 .tool-results { margin-top: 16px; }
+.tool-filter { display: block; margin-bottom: 6px; font-size: 14px; }
 .tool-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .tool-actions input { flex: 1 1 240px; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--card); color: var(--fg); font: inherit; font-size: 14px; }
 .tool-actions .btn:disabled { opacity: .55; cursor: not-allowed; }
@@ -518,4 +519,5 @@ p + .connection { border-top: 1px solid var(--border); margin-top: 20px; }
 .tool-table th:nth-child(2) { width: 28%; }
 .tool-table th:nth-child(3) { width: 112px; }
 .tool-table td:first-child > * { display: block; }
+.tool-table td a { text-decoration: underline; text-underline-offset: 3px; }
 .tool-table td:first-child > :last-child { color: var(--fg-muted); font-size: 12px; }

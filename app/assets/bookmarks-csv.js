@@ -3,30 +3,8 @@
 (function () {
     'use strict';
 
-    var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-
-    // Exporters escape only these. Chrome leaves "&" alone in addresses, so an
-    // address such as ?a=1&copy=2 must stay as it is.
-    function decode(text) {
-        return text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, function (match, decimal, hex, name) {
-            if (name) return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : match;
-            var code = decimal ? parseInt(decimal, 10) : parseInt(hex, 16);
-            return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-        });
-    }
-
-    function plain(html) {
-        return decode(html.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
-    }
-
-    function attributes(source) {
-        var found = {}, pattern = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g, match;
-        while ((match = pattern.exec(source))) {
-            var name = match[1].toLowerCase();
-            // Icons are long and unused.
-            if (name !== 'icon' && !(name in found)) found[name] = decode(match[2] ?? match[3] ?? match[4] ?? '');
-        }
-        return found;
+    function clean(text) {
+        return (text || '').replace(/\s+/g, ' ').trim();
     }
 
     // Browsers write seconds. Some other apps write milliseconds or microseconds.
@@ -37,41 +15,57 @@
         return isNaN(parsed) ? null : parsed;
     }
 
-    // Read the bookmark file format every browser exports: nested <DL> lists, with
-    // the folder name in an <H3> before its list.
-    function parse(html) {
-        var rows = [], folders = [], pending = null, last = null;
-        var pattern = /<!--[\s\S]*?-->|<(\/?)(dl|h3|a|dd)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi, match;
-        function textUntil(end) {
-            end.lastIndex = pattern.lastIndex;
-            var stop = end.exec(html);
-            return html.slice(pattern.lastIndex, stop ? stop.index : html.length);
+    // The nearest list or note around an element.
+    function container(element) {
+        var parent = element.parentElement;
+        while (parent && parent.tagName !== 'DL' && parent.tagName !== 'DD') parent = parent.parentElement;
+        return parent;
+    }
+
+    // A folder is an <H3> followed by its <DL>. Older files put a note, which
+    // then holds the list, between the two.
+    function heading(list) {
+        var before = list.previousElementSibling;
+        while (before && before.tagName === 'P') before = before.previousElementSibling;
+        if (!before && list.parentElement && list.parentElement.tagName === 'DD') {
+            before = list.parentElement.previousElementSibling;
+            if (before && before.tagName === 'DT') before = before.lastElementChild;
         }
-        while ((match = pattern.exec(html))) {
-            var tag = (match[2] || '').toLowerCase(), closing = match[1] === '/';
-            if (tag === 'h3' && !closing) {
-                pending = plain(textUntil(/<\/h3\s*>|<dl\b/gi));
-                last = null;
-            } else if (tag === 'dl') {
-                if (closing) folders.pop();
-                else folders.push(pending);
-                pending = last = null;
-            } else if (tag === 'a' && !closing) {
-                var found = attributes(match[3]);
-                if (!found.href) continue;
-                last = {
-                    title: plain(textUntil(/<\/a\s*>|<d[tl]\b/gi)),
-                    url: found.href.trim(),
-                    folder: folders.filter(Boolean).join(' > '),
-                    added: date(found.add_date),
-                    tags: (found.tags || '').split(',').map(function (tag) { return tag.trim(); }).filter(Boolean).join(', '),
-                    notes: ''
-                };
-                rows.push(last);
-            } else if (tag === 'dd' && !closing && last) {
-                last.notes = plain(textUntil(/<(?:\/?d[tdl]|hr)\b/gi));
+        return before && before.tagName === 'H3' ? clean(before.textContent) : '';
+    }
+
+    function note(link) {
+        var item = link.parentElement, next = item && item.tagName === 'DT' ? item.nextElementSibling : null;
+        if (!next || next.tagName !== 'DD') return '';
+        return clean(Array.from(next.childNodes).filter(function (node) { return node.nodeName !== 'DL'; })
+            .map(function (node) { return node.textContent; }).join(''));
+    }
+
+    // Read the format browsers export: nested <DL> lists of <A> links. Takes the
+    // parsed document, so any file the browser can read as HTML works.
+    function read(page) {
+        var paths = new Map(), rows = [];
+        function path(list) {
+            if (!list) return '';
+            if (!paths.has(list)) {
+                var outer = path(container(list)), name = list.tagName === 'DL' ? heading(list) : '';
+                paths.set(list, outer && name ? outer + ' > ' + name : outer || name);
             }
+            return paths.get(list);
         }
+        page.querySelectorAll('a[href]').forEach(function (link) {
+            var around = container(link), url = link.getAttribute('href').trim();
+            // Links written inside a note are part of the note.
+            if (!url || (around && around.tagName === 'DD')) return;
+            rows.push({
+                title: clean(link.textContent),
+                url: url,
+                folder: path(around),
+                added: date(link.getAttribute('add_date') || link.getAttribute('time_added')),
+                tags: (link.getAttribute('tags') || '').split(',').map(clean).filter(Boolean).join(', '),
+                notes: note(link)
+            });
+        });
         var seen = new Map();
         rows.forEach(function (row) { seen.set(row.url, (seen.get(row.url) || 0) + 1); });
         rows.forEach(function (row) { row.repeated = seen.get(row.url) > 1; });
@@ -119,7 +113,7 @@
     }
 
     if (typeof module !== 'undefined') {
-        module.exports = { parse: parse, csv: csv, filter: filter, timestamp: timestamp };
+        module.exports = { read: read, csv: csv, filter: filter, timestamp: timestamp };
         return;
     }
 
@@ -137,19 +131,19 @@
         matches = filter(rows, search.value, repeated.checked);
         body.replaceChildren.apply(body, matches.slice(0, SHOWN).map(function (row) {
             var line = document.createElement('tr');
-            var title = document.createElement('td'), name = document.createElement('span'), link;
-            name.textContent = row.title || 'No title';
+            var title = document.createElement('td'), address = document.createElement('span'), name;
             // Only web addresses become links: a bookmarklet must never run here.
             if (/^https?:\/\//i.test(row.url)) {
-                link = document.createElement('a');
-                link.href = row.url;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
+                name = document.createElement('a');
+                name.href = row.url;
+                name.target = '_blank';
+                name.rel = 'noopener noreferrer';
             } else {
-                link = document.createElement('span');
+                name = document.createElement('span');
             }
-            link.textContent = row.url.length > 120 ? row.url.slice(0, 120) + '…' : row.url;
-            title.append(name, link);
+            name.textContent = row.title || 'No title';
+            address.textContent = row.url.length > 120 ? row.url.slice(0, 120) + '…' : row.url;
+            title.append(name, address);
             line.append(title);
             [row.folder, timestamp(row.added).slice(0, 10)].forEach(function (text) {
                 var column = document.createElement('td');
@@ -159,7 +153,8 @@
             return line;
         }));
         shown.textContent = !matches.length ? 'Nothing matches. Try fewer words.' :
-            matches.length > SHOWN ? 'Showing the first ' + SHOWN + ' of ' + count(matches.length, 'bookmark') + '. The CSV has all of them.' : '';
+            matches.length > SHOWN ? 'Showing the first ' + SHOWN + ' of ' + count(matches.length, 'bookmark') + '. The CSV has all of them.' :
+            'Showing ' + count(matches.length, 'bookmark') + '.';
         download.textContent = 'Download CSV (' + count(matches.length, 'bookmark') + ')';
         download.disabled = !matches.length;
     }
@@ -172,17 +167,18 @@
 
     async function open(file) {
         if (!file) return;
-        var turn = ++opened, text;
+        var turn = ++opened, found;
         status.textContent = 'Reading ' + file.name + '…';
         try {
-            text = await file.text();
+            // A parsed page is inert: its scripts do not run and its images do not load.
+            found = read(new DOMParser().parseFromString(await file.text(), 'text/html'));
         } catch (_) {
             if (turn === opened) fail('Your browser could not read this file. Export your bookmarks again and choose the new file.');
             return;
         }
         // A second file chosen meanwhile wins.
         if (turn !== opened) return;
-        rows = parse(text);
+        rows = found;
         if (!rows.length) {
             fail('There are no bookmarks in ' + file.name + '. Choose the HTML file your browser made when you exported your bookmarks.');
             return;
