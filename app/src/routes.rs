@@ -62,6 +62,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/contact", public_page(&state, contact))
         .route("/terms", public_page(&state, terms))
         .route("/privacy", public_page(&state, privacy))
+        .route(views::tools::BOOKMARKS_CSV, public_page(&state, bookmarks_csv))
         .route("/healthz", get(healthz))
         .route("/assets/{*path}", get(assets::serve))
         .fallback(not_found);
@@ -249,6 +250,11 @@ fn terms(state: &SharedState, user: Option<&User>) -> Markup {
 fn privacy(state: &SharedState, user: Option<&User>) -> Markup {
     let page = Page { title: "Privacy Policy", path: "/privacy", user, body: views::legal::privacy() };
     views::layout(state, page)
+}
+
+fn bookmarks_csv(state: &SharedState, user: Option<&User>) -> Markup {
+    let (path, title, _) = views::tools::PAGES[0];
+    views::layout(state, Page { title, path, user, body: views::tools::bookmarks_csv(state) })
 }
 
 async fn not_found(

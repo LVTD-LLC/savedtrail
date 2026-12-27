@@ -4,6 +4,7 @@ slug = "search-chrome-bookmarks"
 description = "Chrome has two bookmark searches and they match differently. See which one finds what, why a search comes up empty and how to search by date."
 author = "SavedTrail"
 date = "2026-12-24"
+updated = "2026-12-27"
 +++
 
 Press `Ctrl+Shift+O` on Windows or Linux, or `Cmd+Option+B` on a Mac, to open Chrome's bookmark manager. Then type one or two words into the search box. It checks the title and the web address of every bookmark, in any order.
@@ -81,6 +82,8 @@ chrome.bookmarks.getTree().then(([root]) => {
 ```
 
 You get a table with the date, title, folder and address of each match, oldest first. Delete the word between the backticks to list everything from those dates.
+
+To get the same list as a spreadsheet, export your bookmarks and use our [bookmarks HTML to CSV converter](/tools/bookmarks-html-to-csv). It can filter by words, folder and month before you download, and it runs in your browser.
 
 The script only reads your bookmarks and sends nothing anywhere. It uses Chrome's own [bookmarks API](https://developer.chrome.com/docs/extensions/reference/api/bookmarks). The first time you paste into the console, Chrome may ask you to type [`allow pasting`](https://developer.chrome.com/blog/self-xss). That warning is there for a good reason, so never paste code you don't understand.
 

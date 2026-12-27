@@ -54,6 +54,8 @@ app/                 The product. Edit freely.
   src/views/           maud templates (mod.rs = layout, pages.rs = pages; home() is the landing page)
     api_docs.rs        /api/v1/docs Swagger UI page (pinned jsDelivr bundle with SRI; assets/api-docs.js starts it)
     company.rs         /about and /contact; owner fills FOUNDER, LOCATION and the bracketed copy.
+    tools.rs           /tools/…: free tools that run in the browser. Files opened there never reach the
+                       server, analytics or Sentry (assets/bookmarks-csv.js is the converter).
     legal.rs           /terms and /privacy; owner fills COMPANY, CONTACT_EMAIL, GOVERNING_LAW, UPDATED.
                        Third-party services are listed per enabled feature; keep that in sync.
   src/assets.rs        embedded /assets/* with immutable caching

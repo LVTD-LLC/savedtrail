@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../assets/analytics.js'), 'utf8');
 
-function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true, production = false) {
+function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true, production = false, pathname = '/') {
     const calls = [];
     let script;
     let options;
@@ -20,11 +20,11 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
         get_property(name) { assert.equal(name, '$user_id'); return previousUser; },
         reset(resetDevice) { calls.push(['reset', resetDevice]); },
         identify(id) { calls.push(['identify', id]); },
-        capture(event) { calls.push(['capture', event]); },
+        capture(...event) { calls.push(['capture', ...event]); },
     };
     const context = {
         window: { location: { hostname: 'savedtrail.com' }, posthog: sdkAvailable ? posthog : undefined },
-    location: { pathname: "/" },
+    location: { pathname },
         document: {
       referrer: "",
             currentScript: { dataset: {
@@ -94,6 +94,12 @@ test('counts clicks on sign-up links and nothing else', () => {
     listeners.click(clicked('/sign-up'));
     assert.deepEqual(calls, [['capture', '$pageview'], ['capture', 'sign_up_link_clicked']]);
     assert.equal(load('', undefined, true, false).listeners.click, undefined);
+});
+
+test('counts tool downloads without any detail of the file', () => {
+    const { calls, listeners } = load('', undefined, true, true, false, '/tools/bookmarks-html-to-csv');
+    listeners.click({ target: { closest: selector => selector === '[data-download]' ? {} : null } });
+    assert.deepEqual(calls, [['capture', '$pageview'], ['capture', 'tool_file_downloaded']]);
 });
 
 test('never captures exceptions (PostHog error tracking is not used)', () => {
