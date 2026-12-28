@@ -4,7 +4,7 @@ slug = "search-chrome-bookmarks"
 description = "Chrome has two bookmark searches and they match differently. See which one finds what, why a search comes up empty and how to search by date."
 author = "SavedTrail"
 date = "2026-12-24"
-updated = "2026-12-27"
+updated = "2026-12-28"
 +++
 
 Press `Ctrl+Shift+O` on Windows or Linux, or `Cmd+Option+B` on a Mac, to open Chrome's bookmark manager. Then type one or two words into the search box. It checks the title and the web address of every bookmark, in any order.
@@ -39,6 +39,7 @@ So use the manager when you remember a few loose words. In the side panel, type 
 - **A word from the page.** Chrome searches the title and address, not the text of the page you saved.
 - **A folder name.** Searching for `Databases` shows the folder but not the bookmarks inside it. Typing the folder and a title together finds nothing.
 - **Another profile.** Each Chrome profile has its own bookmarks. Click your picture at the top right to check which one is open.
+- **It was deleted.** Before you change any other bookmark, see [how to recover deleted Chrome bookmarks](/blog/recover-deleted-chrome-bookmarks).
 
 ## Search inside one folder
 

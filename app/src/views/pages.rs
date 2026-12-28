@@ -48,6 +48,10 @@ pub fn home() -> Markup {
             }
             @if cfg!(feature = "blog") {
                 p class="screen-sub" {
+                    "Lost a bookmark in Chrome? See "
+                    a href="/blog/recover-deleted-chrome-bookmarks" { "how to recover deleted Chrome bookmarks" } "."
+                }
+                p class="screen-sub" {
                     "Want to search on the site itself? Read our guides to "
                     a href="/blog/search-chrome-bookmarks" { "searching Chrome bookmarks" } ", "
                     a href="/blog/search-github-stars" { "searching your GitHub stars" } ", "

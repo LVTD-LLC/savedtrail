@@ -117,6 +117,7 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
     #[cfg(all(feature = "blog", feature = "docs", feature = "mcp"))]
     for path in [
         "/docs/mcp",
+        "/blog/recover-deleted-chrome-bookmarks",
         "/blog/search-chrome-bookmarks",
         "/blog/search-github-stars",
         "/blog/search-raindrop-bookmarks",
