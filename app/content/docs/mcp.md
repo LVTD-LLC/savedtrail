@@ -49,7 +49,7 @@ For GitHub's own filters, see [how to search your GitHub stars](/blog/search-git
 
 ## If everything is in Raindrop
 
-Raindrop has [its own MCP server](https://help.raindrop.io/integrations/mcp), and it can also add and edit bookmarks. If you have Raindrop Pro and save everything there, use that one. On Raindrop's free plan, its server has no text search or search by meaning (checked December 24, 2026).
+Raindrop has [its own MCP server](https://help.raindrop.io/integrations/mcp), and it can also add and edit bookmarks. If you have Raindrop Pro and save everything there, use that one. On Raindrop's free plan, its server has no text search or search by meaning (checked December 28, 2026). Our guide to [searching Raindrop bookmarks](/blog/search-raindrop-bookmarks) says what each plan covers.
 
 SavedTrail fits when your saves are spread over several places. [Connect Raindrop](/integrations) and its bookmarks are searched together with the rest.
 

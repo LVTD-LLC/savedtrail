@@ -88,7 +88,7 @@ Two limits are worth knowing:
 
 You can save a video link in [your library](/library) with a title, tags and a note. Search for those words the next time you need the video. SavedTrail does not import YouTube playlists.
 
-If your stars are the problem, see [how to search your GitHub stars](/blog/search-github-stars).
+If the thing you lost was not a video, see how to search your [GitHub stars](/blog/search-github-stars), [Chrome bookmarks](/blog/search-chrome-bookmarks), [Reddit saved posts](/blog/search-reddit-saved-posts) or [X bookmarks](/blog/search-x-bookmarks).
 
 ## How we tested
 

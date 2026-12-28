@@ -237,7 +237,10 @@ pub fn build_configured(
     let blog_urls = maud::html! {
         url { loc { (cfg.site_url.trim_end_matches('/')) "/blog" } }
         @for post in &blog.posts {
-            url { loc { (cfg.site_url.trim_end_matches('/')) (post.path) } }
+            url {
+                loc { (cfg.site_url.trim_end_matches('/')) (post.path) }
+                lastmod { (post.updated.unwrap_or(post.date)) }
+            }
         }
     };
     #[cfg(not(feature = "blog"))]
