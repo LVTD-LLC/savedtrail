@@ -1,5 +1,7 @@
 # Changelog
 
+- Publish a guide to searching Raindrop bookmarks: what the free and Pro plans search, useful operators, what an AI agent can search, and what our import copies. The homepage, Getting started, the MCP guide and the GitHub stars guide link to it. The GitHub stars and YouTube guides now link to the Chrome, Reddit and X guides, and the sitemap includes the date shown on each guide.
+
 - Add a free bookmarks HTML to CSV converter at `/tools/bookmarks-html-to-csv`. It lists the bookmarks in a file exported from Chrome, Firefox or another browser, filters them, finds links saved more than once and makes a CSV with folders and dates. The file is read in the browser and never uploaded. PostHog records visits and that a CSV was downloaded, never what is in the file, and error reporting is off on this page. The homepage, Getting started and the Chrome bookmarks guide link to it.
 
 - Count clicks on sign-up links from public pages in PostHog, so we can see which guides lead people to sign up. The event carries no form data, and the sign-up page itself is still not tracked.

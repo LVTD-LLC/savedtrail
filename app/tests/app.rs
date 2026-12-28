@@ -98,7 +98,8 @@ async fn sitemap_lists_enabled_public_pages(pool: PgPool) {
     assert_eq!(body.contains("<loc>http://test.local/blog</loc>"), cfg!(feature = "blog"));
     #[cfg(feature = "blog")]
     for post in app::blog::Blog::load("http://test.local").unwrap().posts {
-        assert!(body.contains(&format!("<loc>http://test.local{}</loc>", post.path)));
+        let day = post.updated.unwrap_or(post.date);
+        assert!(body.contains(&format!("<loc>http://test.local{}</loc><lastmod>{day}</lastmod>", post.path)));
     }
     assert!(body.contains("<loc>http://test.local/terms</loc>"));
     assert!(body.contains("<loc>http://test.local/privacy</loc>"));
@@ -118,6 +119,7 @@ async fn public_pages_share_as_large_cards(pool: PgPool) {
         "/docs/mcp",
         "/blog/search-chrome-bookmarks",
         "/blog/search-github-stars",
+        "/blog/search-raindrop-bookmarks",
         "/blog/search-reddit-saved-posts",
         "/blog/search-x-bookmarks",
         "/blog/search-youtube-playlist",
