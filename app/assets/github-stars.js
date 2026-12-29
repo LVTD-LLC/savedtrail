@@ -7,7 +7,7 @@
 
     // Accepts octocat, @octocat, and the profile or stars address of octocat.
     function username(text) {
-        var name = text.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^stars\//i, '')
+        var name = text.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^(stars|orgs)\//i, '')
             .replace(/^@/, '').replace(/[/?#].*$/, '');
         return /^[a-z0-9][a-z0-9_-]{0,99}$/i.test(name) ? name : '';
     }
@@ -45,7 +45,7 @@
         value = String(value === undefined || value === null ? '' : value);
         // A spreadsheet can run text that starts with these characters as a formula.
         if (/^[=+\-@\t\r]/.test(value)) value = "'" + value;
-        return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+        return /[",;\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
     }
 
     var COLUMNS = [
@@ -62,10 +62,10 @@
         return '\ufeff' + lines.join('\r\n') + '\r\n';
     }
 
-    // A # would become a tag in some note apps, so it is escaped too.
+    // Some note apps also read #tags, %%comments%% and ==highlights==.
     function markdown(rows) {
         return rows.map(function (row) {
-            var text = row.description.replace(/[\\`*_[\]<>#|~$]/g, '\\$&');
+            var text = row.description.replace(/[\\`*_[\]<>#|~$&%=]/g, '\\$&');
             return '- [' + row.name.replace(/_/g, '\\_') + '](' + row.url + ')' + (text ? ': ' + text : '') +
                 (row.starred ? ' (starred ' + row.starred + ')' : '') + '\n';
         }).join('');
@@ -146,22 +146,24 @@
     // when GitHub stops answering, and the button continues from there.
     async function load() {
         var mine = ++turn, about = '', trouble = '';
+        // Hiding a focused button would send keyboard users back to the top.
+        if (document.activeElement === more) status.focus();
         more.hidden = true;
         while (next) {
             status.textContent = rows.length ? 'Loaded ' + rows.length.toLocaleString('en') + about + ' stars…' : 'Asking GitHub…';
             var answer, stars;
             try {
                 answer = await ask(next);
-                stars = answer.ok ? await answer.json() : null;
+                stars = answer.ok ? read(await answer.json()) : [];
             } catch (_) {
                 answer = null;
             }
             // A newer request wins.
             if (mine !== turn) return;
-            if (!answer) { trouble = 'Your browser could not reach GitHub. Check your connection and try again.'; break; }
+            if (!answer) { trouble = 'Your browser could not get the list from GitHub. Check your connection and try again.'; break; }
             if (!answer.ok) { trouble = problem(answer); break; }
             // Starring something meanwhile moves the pages, which repeats a repository.
-            read(stars).forEach(function (row) {
+            stars.forEach(function (row) {
                 if (!known.has(row.id)) { known.add(row.id); rows.push(row); }
             });
             var last = link(answer.headers.get('link'), 'last');
@@ -172,23 +174,25 @@
         more.hidden = !(trouble && rows.length);
         if (rows.length) render();
         status.textContent = trouble ? (rows.length ? 'Loaded ' + count(rows.length, 'star', 'stars') + ' so far. ' : '') + trouble :
-            rows.length ? user + ' has ' + count(rows.length, 'public star', 'public stars') + '.' : 'GitHub shows no public stars for ' + user + '.';
+            rows.length ? 'Loaded ' + count(rows.length, 'public star', 'public stars') + ' of ' + user + '.' :
+            'GitHub shows no public stars for ' + user + '. If the profile is private, GitHub hides them.';
     }
 
     form.addEventListener('submit', function (event) {
         event.preventDefault();
-        turn++;
-        rows = [];
-        known = new Set();
-        next = '';
-        search.value = '';
-        results.hidden = more.hidden = true;
-        user = username(input.value);
-        if (!user) {
+        var name = username(input.value);
+        if (!name) {
             status.textContent = 'Type a GitHub username, such as octocat.';
             input.focus();
             return;
         }
+        // The same name again continues an unfinished list instead of dropping it.
+        if (name.toLowerCase() === user.toLowerCase() && next && rows.length) { load(); return; }
+        user = name;
+        rows = [];
+        known = new Set();
+        search.value = '';
+        results.hidden = true;
         next = API + 'users/' + user + '/starred?sort=created&direction=desc&per_page=100';
         load();
     });

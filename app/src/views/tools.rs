@@ -151,7 +151,7 @@ pub fn github_stars(state: &AppState) -> Markup {
                 }
             }
             section class="tool-box" data-github-stars aria-label="Export" {
-                noscript { p { "This tool runs in your browser and needs JavaScript." } }
+                p class="tool-off" { "This tool runs in your browser and needs JavaScript. If you have it turned on, reload the page." }
                 form class="tool-pick" data-form {
                     label for="github-user" { "GitHub username" }
                     div class="tool-actions" {
@@ -160,7 +160,7 @@ pub fn github_stars(state: &AppState) -> Markup {
                     }
                     p class="muted small" { "Your browser asks GitHub directly. We do not receive the username or the list." }
                 }
-                p class="tool-status" data-status role="status" {}
+                p class="tool-status" data-status role="status" tabindex="-1" {}
                 button class="btn" type="button" data-more hidden { "Load the rest" }
                 div class="tool-results" data-results hidden {
                     label class="tool-filter" for="stars-search" { "Filter by name, description, topic, language or date starred" }
@@ -198,6 +198,10 @@ pub fn github_stars(state: &AppState) -> Markup {
                 h2 { "What it cannot export" }
                 ul {
                     li { strong { "Private repositories. " } "GitHub shows only public stars to someone who is not signed in." }
+                    li {
+                        strong { "Stars of a private profile. " }
+                        "GitHub hides them from everyone else, and this tool asks without signing in. Use the GitHub CLI instead, as described below, or make your profile public first."
+                    }
                     li { strong { "Your star lists. " } "The part of GitHub's API we use does not say which list a repository is in." }
                     li { strong { "README text. " } "Descriptions and topics are included. READMEs are not." }
                 }
@@ -205,10 +209,10 @@ pub fn github_stars(state: &AppState) -> Markup {
                 p {
                     "GitHub allows "
                     a href="https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api" { "60 requests an hour" }
-                    " without sign-in, and each request brings up to 100 stars. Everyone on your internet connection shares that limit. If it runs out, you can download what has loaded, or keep the page open and click " strong { "Load the rest" } " when the hour is over."
+                    " without sign-in, and each request brings up to 100 stars. Everyone on your internet connection shares that limit. If it runs out, you can download what has loaded, or keep the page open and click " strong { "Load the rest" } " when the hour is over. If you remove stars while the list loads, start again, because some can be skipped."
                 }
                 p {
-                    "For a very long list, or for private repositories, "
+                    "For a very long list, a private profile or private repositories, "
                     @if cfg!(feature = "blog") {
                         a href="/blog/search-github-stars" { "use the GitHub CLI command in our guide" } ". It signs in as you, and GitHub then allows 5,000 requests an hour."
                     } @else { "use the GitHub CLI. It signs in as you, and GitHub then allows 5,000 requests an hour." }

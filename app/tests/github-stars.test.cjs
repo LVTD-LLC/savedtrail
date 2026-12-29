@@ -10,7 +10,7 @@ const star = (name, repo = {}, starred_at = '2024-03-05T23:30:00Z') => ({
 
 test('finds the username in what people paste', () => {
     for (const text of ['octocat', ' @octocat ', 'https://github.com/octocat', 'github.com/octocat?tab=stars',
-        'https://www.github.com/octocat/', 'https://github.com/stars/octocat/lists/rust']) assert.equal(username(text), 'octocat');
+        'https://www.github.com/octocat/', 'https://github.com/stars/octocat/lists/rust', 'https://github.com/orgs/octocat/repositories']) assert.equal(username(text), 'octocat');
     assert.equal(username('mona_corp'), 'mona_corp');
     for (const text of ['', ' ', '../user', 'a b', 'octo%2Fcat', 'https://example.com/octocat', 'é']) assert.equal(username(text), '');
 });
@@ -36,8 +36,8 @@ test('writes CSV that spreadsheets read as text', () => {
 });
 
 test('writes a Markdown list without turning descriptions into markup', () => {
-    assert.equal(markdown(read([star('a/b_c', { description: 'A <b>[x](y)</b> #tag' }), star('d/e', {}, null)])),
-        '- [a/b\\_c](https://github.com/a/b_c): A \\<b\\>\\[x\\](y)\\</b\\> \\#tag (starred 2024-03-05)\n- [d/e](https://github.com/d/e)\n');
+    assert.equal(markdown(read([star('a/b_c', { description: 'A <b>[x](y)</b> #tag %%x%% &lt;' }), star('d/e', {}, null)])),
+        '- [a/b\\_c](https://github.com/a/b_c): A \\<b\\>\\[x\\](y)\\</b\\> \\#tag \\%\\%x\\%\\% \\&lt; (starred 2024-03-05)\n- [d/e](https://github.com/d/e)\n');
 });
 
 test('filters by every word in any field', () => {
