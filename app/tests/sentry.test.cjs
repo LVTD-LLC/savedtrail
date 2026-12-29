@@ -104,7 +104,7 @@ test('all capability subsets load only selected instrumentation and filter unsel
 });
 
 test('private routes and callback parameters never load the SDK', () => {
-    for (const url of ['/tools/bookmarks-html-to-csv', '/dashboard', '/?code=test', '/#private', '/auth/callback']) {
+    for (const url of ['/tools/bookmarks-html-to-csv', '/tools/github-stars-export', '/dashboard', '/?code=test', '/#private', '/auth/callback']) {
         vm.runInNewContext(source, {
             location: new URL(url, 'https://example.test'),
             document: { referrer: '' },

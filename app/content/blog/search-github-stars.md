@@ -4,7 +4,7 @@ slug = "search-github-stars"
 description = "GitHub's stars page skips README text unless you add in:readme. See what it searches by default, which filters work and how to export your stars."
 author = "SavedTrail"
 date = "2026-12-22"
-updated = "2026-12-24"
+updated = "2026-12-29"
 +++
 
 Open your stars page, type a word you remember and add `in:readme`:
@@ -67,7 +67,9 @@ On the 3,140-star profile, that raised the results for `sqlite` from 170 to 337.
 
 We found no filter for the date you added a star. `starred:>2024-01-01` returned nothing. The page can sort by **Recently starred**, which helps with last week but not with two years ago.
 
-GitHub's API does return the date. With the [GitHub CLI](https://cli.github.com/) installed and signed in, this saves your stars to a file with the date first:
+GitHub's API does return the date. Our free [GitHub stars export](/tools/github-stars-export) puts it in a CSV or Markdown file, with no sign-in, and you can filter by month before you download.
+
+You can also do it in a terminal, which includes private repositories you starred. With the [GitHub CLI](https://cli.github.com/) installed and signed in, this saves your stars to a file with the date first:
 
 ```sh
 gh api --paginate 'user/starred?per_page=100' \

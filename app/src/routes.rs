@@ -63,6 +63,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/terms", public_page(&state, terms))
         .route("/privacy", public_page(&state, privacy))
         .route(views::tools::BOOKMARKS_CSV, public_page(&state, bookmarks_csv))
+        .route(views::tools::GITHUB_STARS, public_page(&state, github_stars))
         .route("/healthz", get(healthz))
         .route("/assets/{*path}", get(assets::serve))
         .fallback(not_found);
@@ -255,6 +256,11 @@ fn privacy(state: &SharedState, user: Option<&User>) -> Markup {
 fn bookmarks_csv(state: &SharedState, user: Option<&User>) -> Markup {
     let (path, title, _) = views::tools::PAGES[0];
     views::layout(state, Page { title, path, user, body: views::tools::bookmarks_csv(state) })
+}
+
+fn github_stars(state: &SharedState, user: Option<&User>) -> Markup {
+    let (path, title, _) = views::tools::PAGES[1];
+    views::layout(state, Page { title, path, user, body: views::tools::github_stars(state) })
 }
 
 async fn not_found(
