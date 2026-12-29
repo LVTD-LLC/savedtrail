@@ -221,6 +221,24 @@ async fn bookmark_converter_is_public_and_runs_in_the_browser(pool: PgPool) {
     assert!(markdown.contains("# Convert bookmarks HTML to CSV"));
 }
 
+/// GitHub is asked from the visitor's browser, so the page must not depend on our server.
+#[sqlx::test(migrations = "../migrations")]
+async fn github_stars_export_is_public_and_linked(pool: PgPool) {
+    let app = app(pool);
+    let path = app::views::tools::GITHUB_STARS;
+    let (status, _, body) = send(&app, get(path, None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let main = body.split("<main").nth(1).unwrap().split("</main>").next().unwrap();
+    assert!(main.contains("data-github-stars") && main.contains("/assets/github-stars.js"));
+    assert!(
+        !main.contains("name=") && !main.contains("action="),
+        "a form that fails to load must not send the username"
+    );
+    assert!(body.contains("Export GitHub stars to CSV or Markdown"));
+    let (_, _, home) = send(&app, get("/", None)).await;
+    assert!(home.contains(&format!("href=\"{path}\"")));
+}
+
 /// Search engines and AI assistants read these pages to check the business is real.
 #[sqlx::test(migrations = "../migrations")]
 async fn company_pages_expose_contact_and_public_metadata(pool: PgPool) {

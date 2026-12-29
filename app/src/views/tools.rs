@@ -1,20 +1,28 @@
-//! Free tools that run entirely in the visitor's browser. Files people open here
-//! must never reach the server, analytics or error reports: `assets/sentry.js`
-//! skips `/tools/`, and `assets/analytics.js` records visits and that a file was
-//! downloaded, never its name or contents.
+//! Free tools that run in the visitor's browser. Files people open and names they
+//! type here must never reach the server, analytics or error reports:
+//! `assets/sentry.js` skips `/tools/`, and `assets/analytics.js` records visits and
+//! that a file was downloaded, never its name or contents.
 
 use super::SITE_NAME;
 use crate::AppState;
 use maud::{Markup, html};
 
 pub const BOOKMARKS_CSV: &str = "/tools/bookmarks-html-to-csv";
+pub const GITHUB_STARS: &str = "/tools/github-stars-export";
 /// Listed in the sitemap, IndexNow, social cards and structured data.
-pub const PAGES: &[(&str, &str, &str)] = &[(
-    BOOKMARKS_CSV,
-    "Bookmarks HTML to CSV converter",
-    "Turn a bookmarks HTML file from Chrome, Firefox or another browser into a CSV with folders and dates. The file stays on your device.",
-)];
-pub const PATHS: [&str; 1] = [PAGES[0].0];
+pub const PAGES: &[(&str, &str, &str)] = &[
+    (
+        BOOKMARKS_CSV,
+        "Bookmarks HTML to CSV converter",
+        "Turn a bookmarks HTML file from Chrome, Firefox or another browser into a CSV with folders and dates. The file stays on your device.",
+    ),
+    (
+        GITHUB_STARS,
+        "Export GitHub stars to CSV or Markdown",
+        "Type a GitHub username and download its public stars as CSV or Markdown, with topics and the date of each star. No sign-in or token.",
+    ),
+];
+pub const PATHS: [&str; 2] = [PAGES[0].0, PAGES[1].0];
 
 pub fn bookmarks_csv(state: &AppState) -> Markup {
     html! {
@@ -128,5 +136,105 @@ pub fn bookmarks_csv(state: &AppState) -> Markup {
             }
         }
         script defer src=(state.asset_url("bookmarks-csv.js")) {}
+    }
+}
+
+/// The visitor's browser asks GitHub directly, so GitHub's limit counts against
+/// their connection and we never see the username.
+pub fn github_stars(state: &AppState) -> Markup {
+    html! {
+        article class="page tool" {
+            header class="tool-head" {
+                h1 { "Export your GitHub stars" }
+                p class="lede" {
+                    "Type a GitHub username. You get a file with every public repository it starred, newest first. No sign-in and no access token."
+                }
+            }
+            section class="tool-box" data-github-stars aria-label="Export" {
+                noscript { p { "This tool runs in your browser and needs JavaScript." } }
+                form class="tool-pick" data-form {
+                    label for="github-user" { "GitHub username" }
+                    div class="tool-actions" {
+                        input id="github-user" type="text" placeholder="octocat" autocomplete="off" autocapitalize="none" spellcheck="false" required data-user;
+                        button class="btn btn-primary" type="submit" { "Get stars" }
+                    }
+                    p class="muted small" { "Your browser asks GitHub directly. We do not receive the username or the list." }
+                }
+                p class="tool-status" data-status role="status" {}
+                button class="btn" type="button" data-more hidden { "Load the rest" }
+                div class="tool-results" data-results hidden {
+                    label class="tool-filter" for="stars-search" { "Filter by name, description, topic, language or date starred" }
+                    div class="tool-actions" {
+                        input id="stars-search" type="search" autocomplete="off" data-search;
+                        button class="btn btn-primary" type="button" data-download="csv" { "Download CSV" }
+                        button class="btn" type="button" data-download="md" { "Download Markdown" }
+                    }
+                    div class="tool-table" tabindex="0" role="region" aria-label="Starred repositories" {
+                        table {
+                            thead { tr { th scope="col" { "Repository" } th scope="col" { "Language" } th scope="col" { "Starred" } } }
+                            tbody data-rows {}
+                        }
+                    }
+                    p class="muted small" { span data-shown role="status" {} " Links open in a new tab." }
+                }
+            }
+            div class="prose" {
+                h2 { "What is in the files" }
+                p { "The CSV opens in a spreadsheet. Each repository is one row:" }
+                pre {
+                    code {
+                        "Repository,URL,Description,Topics,Language,Stars,Starred on,Last push,Archived\n"
+                        "example/wal-tools,https://github.com/example/wal-tools,Read Postgres WAL files,\"postgres, wal\",Rust,1204,2024-03-05,2026-11-30,no"
+                    }
+                }
+                p { "The Markdown file is a list for your notes:" }
+                pre {
+                    code { "- [example/wal-tools](https://github.com/example/wal-tools): Read Postgres WAL files (starred 2024-03-05)" }
+                }
+                p {
+                    "If you type in the filter first, both files have only the repositories that match. Try a topic, or a month such as "
+                    code { "2024-03" } ". Dates are in UTC."
+                }
+                h2 { "What it cannot export" }
+                ul {
+                    li { strong { "Private repositories. " } "GitHub shows only public stars to someone who is not signed in." }
+                    li { strong { "Your star lists. " } "The part of GitHub's API we use does not say which list a repository is in." }
+                    li { strong { "README text. " } "Descriptions and topics are included. READMEs are not." }
+                }
+                h2 { "More than 6,000 stars" }
+                p {
+                    "GitHub allows "
+                    a href="https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api" { "60 requests an hour" }
+                    " without sign-in, and each request brings up to 100 stars. Everyone on your internet connection shares that limit. If it runs out, you can download what has loaded, or keep the page open and click " strong { "Load the rest" } " when the hour is over."
+                }
+                p {
+                    "For a very long list, or for private repositories, "
+                    @if cfg!(feature = "blog") {
+                        a href="/blog/search-github-stars" { "use the GitHub CLI command in our guide" } ". It signs in as you, and GitHub then allows 5,000 requests an hour."
+                    } @else { "use the GitHub CLI. It signs in as you, and GitHub then allows 5,000 requests an hour." }
+                }
+                h2 { "If you only want to find one repository" }
+                p {
+                    "You may not need a file. Open your stars on GitHub and add " code { "in:readme" } " to your search to look inside READMEs too."
+                    @if cfg!(feature = "blog") { " " a href="/blog/search-github-stars" { "How to search your GitHub stars" } " has the filters we tested." }
+                }
+                @if cfg!(feature = "auth") {
+                    p {
+                        "This file is a snapshot: it will not include what you star tomorrow. We also make " (SITE_NAME)
+                        ", a private library that imports your public stars with their README text and checks for new ones every day. You can search them there next to your other bookmarks, or let your AI agent do it. "
+                        a href="/sign-up" { "Create an account" }
+                        @if cfg!(feature = "docs") { " or see " a href="/docs/getting-started" { "how to set it up" } }
+                        "."
+                    }
+                }
+                p { "Have a bookmarks file from your browser as well? " a href=(BOOKMARKS_CSV) { "Convert it to CSV" } "." }
+                h2 { "What we record" }
+                p {
+                    "We never receive the username you type or the repositories in the list. GitHub receives the username and your IP address, because your browser asks it for the stars. We record visits, page speed, clicks on sign-up links and that a file was downloaded. If you are signed in, these are linked to your account. The "
+                    a href="/privacy" { "privacy policy" } " has more."
+                }
+            }
+        }
+        script defer src=(state.asset_url("github-stars.js")) {}
     }
 }
