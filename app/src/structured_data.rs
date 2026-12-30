@@ -52,6 +52,19 @@ pub fn build(state: &AppState) -> HashMap<String, Markup> {
         let kind = if path == "/about" { "AboutPage" } else { "ContactPage" };
         add(path, kind, title, description, json!({"mainEntity": organization}));
     }
+    let (path, title, description) = views::tools::HUB;
+    let list: Vec<Value> = views::tools::PAGES
+        .iter()
+        .enumerate()
+        .map(|(i, tool)| json!({"@type": "ListItem", "position": i + 1, "name": tool.1, "url": format!("{origin}{}", tool.0)}))
+        .collect();
+    add(
+        path,
+        "CollectionPage",
+        title,
+        description,
+        json!({"mainEntity": {"@type": "ItemList", "itemListElement": list}}),
+    );
     for &(path, title, description) in views::tools::PAGES {
         let tool = json!({"@type": "WebApplication", "name": title, "description": description,
             "url": format!("{origin}{path}"), "applicationCategory": "UtilitiesApplication",

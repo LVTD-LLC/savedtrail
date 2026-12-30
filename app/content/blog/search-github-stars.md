@@ -1,10 +1,10 @@
 +++
 title = "How to search your GitHub stars, including the READMEs"
 slug = "search-github-stars"
-description = "GitHub's stars page skips README text unless you add in:readme. See what it searches by default, which filters work and how to export your stars."
+description = "See every repository you starred on GitHub, search the list by name or README text, and export it. Includes tested filters and who can see your stars."
 author = "SavedTrail"
 date = "2026-12-22"
-updated = "2026-12-29"
+updated = "2026-12-30"
 +++
 
 Open your stars page, type a word you remember and add `in:readme`:
@@ -15,7 +15,17 @@ vector search in:readme
 
 Without `in:readme`, GitHub checks only the repository's name, description and topics. That is why a project you know you starred can fail to show up.
 
-Your stars page is at `https://github.com/YOUR-USERNAME?tab=stars`. You can also click your profile picture and choose **Your stars**.
+## See every repository you starred
+
+Click your profile picture on GitHub and choose **Your stars**, or go to [github.com/stars](https://github.com/stars) while signed in. The newest stars come first, 30 to a page. You can sort by **Recently active** or **Most stars** instead, and narrow the list by language or type.
+
+Your stars are public unless you change that. Anyone can open `https://github.com/YOUR-USERNAME?tab=stars` without signing in. To hide them, [make your profile private](https://docs.github.com/en/account-and-profile/how-tos/profile-customization/setting-your-profile-to-private), which hides other activity too.
+
+### See who starred a repository
+
+This is a different list, and most people can no longer open it. In June 2026 GitHub [announced](https://github.blog/changelog/2026-06-30-upcoming-access-restrictions-to-public-api-endpoints-and-ui-views/) that it would limit it to a repository's admins and collaborators, because spammers were collecting the names.
+
+If you have [write access](https://docs.github.com/en/get-started/exploring-projects-on-github/saving-repositories-with-stars#viewing-who-has-starred-a-repository) to the repository, add `/stargazers` to its address. Everyone else sees only the number of stars. When we opened that page for four well-known projects on December 30, 2026, signed out, GitHub answered "Not Found" each time.
 
 ## What the search box checks
 
@@ -114,4 +124,4 @@ SavedTrail also matches by meaning, so you can describe a project instead of gue
 
 ## How we tested
 
-We used GitHub's public stars pages while signed out, and compared them with the GitHub API on the same day. A name counted as a match if the word stood alone in it, for example `sqlite` in `sqlite-utils`. GitHub can change how this search works, so run a quick check on a repository you know you starred.
+We used GitHub's public stars pages while signed out, and compared them with the GitHub API on the same day. A name counted as a match if the word stood alone in it, for example `sqlite` in `sqlite-utils`. We checked the stars page and the list of who starred a repository again on December 30, 2026. GitHub can change how this search works, so run a quick check on a repository you know you starred.
