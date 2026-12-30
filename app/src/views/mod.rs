@@ -66,6 +66,7 @@ pub fn layout_with_metadata(
             legal::PAGES
                 .iter()
                 .chain(company::PAGES)
+                .chain([&tools::HUB])
                 .chain(tools::PAGES)
                 .find(|entry| entry.0 == page.path)
                 .map(|entry| entry.2)
@@ -137,6 +138,7 @@ pub fn layout_with_metadata(
                                 a class="muted" href="/blog" { "Blog" }
                                 a class="muted" href="/blog/rss.xml" { "RSS" }
                             }
+                            a class="muted" href=(tools::HUB.0) { "Free tools" }
                             a class="muted" href="/about" { "About" }
                             a class="muted" href="/contact" { "Contact" }
                             a class="muted" href=(state.asset_url("savedtrail-mediakit.zip")) download="savedtrail-mediakit.zip" { "Media kit" }

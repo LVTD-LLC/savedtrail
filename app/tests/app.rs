@@ -221,6 +221,24 @@ async fn bookmark_converter_is_public_and_runs_in_the_browser(pool: PgPool) {
     assert!(markdown.contains("# Convert bookmarks HTML to CSV"));
 }
 
+/// Every public page links to the hub, and the hub links to every tool.
+#[sqlx::test(migrations = "../migrations")]
+async fn tools_hub_lists_every_tool(pool: PgPool) {
+    let app = app(pool);
+    let (hub, _, _) = app::views::tools::HUB;
+    let (status, _, body) = send(&app, get(hub, None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains(r#""@type":"CollectionPage""#) && body.contains("index, follow"));
+    let main = body.split("<main").nth(1).unwrap().split("</main>").next().unwrap();
+    for (path, _, _) in app::views::tools::PAGES {
+        assert!(main.contains(&format!("href=\"{path}\"")), "{path}");
+        let (_, _, tool) = send(&app, get(path, None)).await;
+        assert!(tool.split("</main>").next().unwrap().contains(&format!("href=\"{hub}\"")), "{path}");
+    }
+    let (_, _, home) = send(&app, get("/", None)).await;
+    assert!(home.contains(&format!("href=\"{hub}\"")));
+}
+
 /// GitHub is asked from the visitor's browser, so the page must not depend on our server.
 #[sqlx::test(migrations = "../migrations")]
 async fn github_stars_export_is_public_and_linked(pool: PgPool) {

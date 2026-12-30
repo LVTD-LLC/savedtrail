@@ -7,9 +7,15 @@ use super::SITE_NAME;
 use crate::AppState;
 use maud::{Markup, html};
 
+/// The page that lists the tools. It is not a tool itself, so it stays out of `PAGES`.
+pub const HUB: (&str, &str, &str) = (
+    "/tools",
+    "Free bookmark tools",
+    "Turn a browser bookmarks file into a CSV, or export GitHub stars to CSV or Markdown. Both run in your browser, with no account.",
+);
 pub const BOOKMARKS_CSV: &str = "/tools/bookmarks-html-to-csv";
 pub const GITHUB_STARS: &str = "/tools/github-stars-export";
-/// Listed in the sitemap, IndexNow, social cards and structured data.
+/// Listed on the hub and, with it, in the sitemap, IndexNow, social cards and structured data.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
         BOOKMARKS_CSV,
@@ -22,19 +28,80 @@ pub const PAGES: &[(&str, &str, &str)] = &[
         "Type a GitHub username and download its public stars as CSV or Markdown, with topics and the date of each star. No sign-in or token.",
     ),
 ];
-pub const PATHS: [&str; 2] = [PAGES[0].0, PAGES[1].0];
+pub const PATHS: [&str; 3] = [HUB.0, PAGES[0].0, PAGES[1].0];
+
+pub fn hub() -> Markup {
+    html! {
+        article class="page tool" {
+            header class="tool-head" {
+                h1 { (HUB.1) }
+                p class="lede" { "Get your saved links into a file you can filter, keep and open elsewhere. No account needed." }
+            }
+            section class="tool-list" aria-label="Tools" {
+                (entry(BOOKMARKS_CSV, "Bookmarks HTML to CSV", html! {
+                    "Choose the bookmarks file you exported from Chrome, Firefox or another browser. You see each bookmark with its folder and date, can list links saved more than once, and can download a CSV."
+                }))
+                (entry(GITHUB_STARS, "GitHub stars to CSV or Markdown", html! {
+                    "Type a GitHub username. You get its public stars with topics, language and the date of each star, as a spreadsheet file or a list for your notes."
+                }))
+            }
+            div class="prose" {
+                h2 { "What leaves your browser" }
+                p {
+                    "Your bookmarks file is read on your device and is not uploaded. For GitHub stars, your browser asks GitHub directly, so GitHub sees the username and we do not. We record visits, clicks on sign-up links and that a file was downloaded, never what is in it."
+                }
+                @if cfg!(feature = "blog") {
+                    h2 { "If you only want to find something" }
+                    p { "You may not need a file. Our guides show how to search in each place:" }
+                    ul {
+                        li { strong { "Chrome. " } a href="/blog/search-chrome-bookmarks" { "Search your bookmarks" } ", also by date and folder, or " a href="/blog/recover-deleted-chrome-bookmarks" { "recover deleted ones" } "." }
+                        li { strong { "GitHub. " } a href="/blog/search-github-stars" { "See and search your stars" } ", including the README text." }
+                        li { strong { "Reddit. " } a href="/blog/search-reddit-saved-posts" { "Find a saved post" } ", and search the data file you can request from Reddit." }
+                        li { strong { "X. " } a href="/blog/search-x-bookmarks" { "See where your bookmarks went" } " and how to search them." }
+                        li { strong { "YouTube. " } a href="/blog/search-youtube-playlist" { "Search within a playlist" } " and copy its titles and links." }
+                        li { strong { "Raindrop. " } a href="/blog/search-raindrop-bookmarks" { "See what the free and Pro plans search" } "." }
+                    }
+                }
+                @if cfg!(feature = "auth") {
+                    h2 { "One search instead of files" }
+                    p {
+                        "A file is a snapshot. We also make " (SITE_NAME)
+                        ", a private library where you can search your GitHub stars, Raindrop, Chrome and X bookmarks and Reddit saved posts together. "
+                        a href="/sign-up" { "Create an account" }
+                        @if cfg!(feature = "docs") { " or see " a href="/docs/getting-started" { "how to set it up" } }
+                        "."
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn entry(path: &str, name: &str, text: Markup) -> Markup {
+    html! {
+        div class="tool-entry" {
+            h2 { a href=(path) { (name) } }
+            p class="muted" { (text) }
+        }
+    }
+}
+
+fn back() -> Markup {
+    html! { a class="blog-back" href=(HUB.0) { "← Free tools" } }
+}
 
 pub fn bookmarks_csv(state: &AppState) -> Markup {
     html! {
         article class="page tool" {
             header class="tool-head" {
+                (back())
                 h1 { "Convert bookmarks HTML to CSV" }
                 p class="lede" {
                     "Choose the bookmarks file you exported from your browser. You get a spreadsheet file with the title, address, folder and date of every bookmark."
                 }
             }
             section class="tool-box" data-bookmarks-csv aria-label="Converter" {
-                noscript { p { "This converter runs in your browser and needs JavaScript." } }
+                p class="tool-off" { "This converter runs in your browser and needs JavaScript. If you have it turned on, reload the page." }
                 div class="tool-pick" {
                     label for="bookmarks-file" { "Bookmarks HTML file" }
                     input id="bookmarks-file" type="file" accept=".html,.htm,text/html" data-file;
@@ -145,6 +212,7 @@ pub fn github_stars(state: &AppState) -> Markup {
     html! {
         article class="page tool" {
             header class="tool-head" {
+                (back())
                 h1 { "Export your GitHub stars" }
                 p class="lede" {
                     "Type a GitHub username. You get a file with every public repository it starred, newest first. No sign-in and no access token."

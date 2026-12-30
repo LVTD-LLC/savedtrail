@@ -96,6 +96,10 @@ test('counts clicks on sign-up links and nothing else', () => {
     assert.equal(load('', undefined, true, false).listeners.click, undefined);
 });
 
+test('counts visits to the list of tools', () => {
+    assert.deepEqual(load('', undefined, true, true, false, '/tools').calls, [['capture', '$pageview']]);
+});
+
 test('counts tool downloads without any detail of the file', () => {
     const { calls, listeners } = load('', undefined, true, true, false, '/tools/bookmarks-html-to-csv');
     listeners.click({ target: { closest: selector => selector === '[data-download]' ? {} : null } });
