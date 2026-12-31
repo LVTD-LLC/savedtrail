@@ -58,9 +58,11 @@
                 known.set(key, current);
                 rows.push(current);
             }
-            if (LENGTH.test(link.text)) current.length = link.text;
-            // Beside a playing video, the links hold only the length and this number.
-            else if (link.text !== String(link.position) && link.text.length > current.title.length) current.title = link.text;
+            // The title comes after the length, and can itself be a time or a number.
+            if (!link.text) return;
+            if (!current.length && LENGTH.test(link.text)) current.length = link.text;
+            // Beside a playing video, the links hold only this number and the length.
+            else if (current.length || link.text !== String(link.position)) current.title = link.text;
         });
         rows.forEach(function (row, index) { if (!row.position) row.position = index + 1; });
         return rows;
@@ -158,7 +160,7 @@
         var all = read(links);
         if (!all.some(function (row) { return row.title; })) {
             // An earlier list stays usable after a paste that did not work.
-            status.textContent = problem(all, text);
+            status.textContent = problem(all, text) + (rows.length ? ' The list from before is still below.' : '');
             return;
         }
         all.forEach(function (row) { row.title = row.title || row.url; });
@@ -169,7 +171,10 @@
         status.textContent = 'Found ' + count(rows.length) + '. If YouTube shows a higher number, scroll to the end of the playlist and copy again. Hidden videos are not in the copy.';
     });
     // The box only takes a paste. Typed text would look like it did something.
-    paste.addEventListener('input', function () { paste.value = ''; });
+    paste.addEventListener('input', function () {
+        paste.value = '';
+        status.textContent = 'This box only takes a copied YouTube page. Copy the playlist’s page, then paste it here.';
+    });
     search.addEventListener('input', render);
     buttons.forEach(function (button) {
         button.addEventListener('click', function () {

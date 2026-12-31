@@ -51,7 +51,7 @@ pub fn hub() -> Markup {
                     "Type a GitHub username. You get its public stars with topics, language and the date of each star, as a spreadsheet file or a list for your notes."
                 }))
                 (entry(YOUTUBE_PLAYLIST, "YouTube playlist to CSV or text", html! {
-                    "Copy a playlist's page on YouTube and paste it. You get every video in the copy with its channel, length and link, in a list you can search and download."
+                    "Copy a playlist's page on YouTube and paste it. You get the videos with their channel, length and link, in a list you can search and download."
                 }))
             }
             div class="prose" {

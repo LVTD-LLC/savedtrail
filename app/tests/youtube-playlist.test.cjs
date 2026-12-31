@@ -22,6 +22,12 @@ test('reads a playlist page and leaves out everything around the list', () => {
     ]);
 });
 
+test('keeps titles that look like a length or a position', () => {
+    const rows = read([...video('a', 1, '4:33', '10:00'), channel('Cage'), ...video('b', 2, '2', '3:00'), channel('Y'),
+        { href: watch('c', 3), text: 'LIVE' }, { href: watch('c', 3), text: 'Up' }]);
+    assert.deepEqual(rows.map(row => [row.title, row.length, row.channel]), [['4:33', '10:00', 'Cage'], ['2', '3:00', 'Y'], ['Up', '', '']]);
+});
+
 test('keeps a video that is in the playlist twice, and does not borrow a channel', () => {
     const rows = read([...video('a', 1, 'Same'), ...video('a', 5, 'Same'), { href: `https://youtu.be/${id('z')}`, text: 'Elsewhere' }, channel('Other')]);
     assert.deepEqual(rows.map(row => [row.position, row.channel]), [[1, ''], [5, '']]);
