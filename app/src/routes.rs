@@ -65,6 +65,7 @@ pub fn router(state: SharedState) -> Router {
         .route(views::tools::HUB.0, public_page(&state, tools))
         .route(views::tools::BOOKMARKS_CSV, public_page(&state, bookmarks_csv))
         .route(views::tools::GITHUB_STARS, public_page(&state, github_stars))
+        .route(views::tools::YOUTUBE_PLAYLIST, public_page(&state, youtube_playlist))
         .route("/healthz", get(healthz))
         .route("/assets/{*path}", get(assets::serve))
         .fallback(not_found);
@@ -267,6 +268,11 @@ fn bookmarks_csv(state: &SharedState, user: Option<&User>) -> Markup {
 fn github_stars(state: &SharedState, user: Option<&User>) -> Markup {
     let (path, title, _) = views::tools::PAGES[1];
     views::layout(state, Page { title, path, user, body: views::tools::github_stars(state) })
+}
+
+fn youtube_playlist(state: &SharedState, user: Option<&User>) -> Markup {
+    let (path, title, _) = views::tools::PAGES[2];
+    views::layout(state, Page { title, path, user, body: views::tools::youtube_playlist(state) })
 }
 
 async fn not_found(

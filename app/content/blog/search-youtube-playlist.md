@@ -4,6 +4,7 @@ slug = "search-youtube-playlist"
 description = "Press Ctrl+F beside a playing video to search its playlist. See why the playlist page misses videos, what our tests found and how to copy the list."
 author = "SavedTrail"
 date = "2026-12-22"
+updated = "2026-12-31"
 +++
 
 On a computer, play a video near the middle of the playlist. Then press `Ctrl+F`, or `Cmd+F` on a Mac, and type a word from the title.
@@ -67,11 +68,11 @@ A saved copy still has the titles if a video disappears. You don't need an exten
 1. Open the playlist page on a computer.
 2. Scroll down until no more videos load.
 3. Press `Ctrl+A`, then `Ctrl+C`.
-4. Paste into a document that keeps links.
+4. Paste into our free [YouTube playlist export](/tools/youtube-playlist-export). It drops the menus and lists only the videos. You can search them there and download a CSV or text file.
 
-The selection held the titles, channels and links for all 285 videos in the NASA playlist. If you paste as plain text, you keep the titles but lose the links. You will also get some menu text at the top, which you can delete.
+The selection held the titles, channels and links for all 285 videos in the NASA playlist. The export runs in your browser and does not upload the list. You can also paste into any document that keeps links. If you paste as plain text, you keep the titles but lose the links.
 
-For a spreadsheet or a script, use the [YouTube Data API](https://developers.google.com/youtube/v3/docs/playlistItems/list). It returns up to 50 videos per request, including their descriptions. You need some code and a Google API project, and we did not test it for this guide.
+For a script, or to get the descriptions too, use the [YouTube Data API](https://developers.google.com/youtube/v3/docs/playlistItems/list). It returns up to 50 videos per request. You need some code and a Google API project, and we did not test it for this guide.
 
 Some tools read playlists from YouTube's pages instead. YouTube's [terms](https://www.youtube.com/t/terms) forbid automated access without its permission, so check them first.
 
@@ -92,4 +93,4 @@ If the thing you lost was not a video, see how to search your [GitHub stars](/bl
 
 ## How we tested
 
-We used Chromium on a computer, signed out, on December 22, 2026. We opened four public playlists with 119 to 285 videos and counted the videos on each page before and after scrolling. We tested the list beside the video on playlists with 131 to 1,157 videos, plus NASA's uploads list. We did not test phones or the YouTube app, and YouTube can change how many videos it loads.
+We used Chromium on a computer, signed out, on December 22, 2026. We opened four public playlists with 119 to 285 videos and counted the videos on each page before and after scrolling. We tested the list beside the video on playlists with 131 to 1,157 videos, plus NASA's uploads list. On December 31 we copied three playlist pages in Chromium, with 16, 147 and 285 videos, and the export listed all of them. We did not test phones or the YouTube app, and YouTube can change how many videos it loads.

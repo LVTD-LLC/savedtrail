@@ -1,5 +1,7 @@
 # Changelog
 
+- Add a free YouTube playlist export at `/tools/youtube-playlist-export`. Copy a playlist's page on YouTube and paste it to get a list of the videos with channel, length, position and link, search it, and download CSV or text. The page reads the copy in the browser: it never contacts YouTube, needs no API key or sign-in, and the list is not uploaded. PostHog records visits and that a file was downloaded. The homepage, Getting started, `/tools` and the YouTube playlist guide link to it.
+
 - Add a page at `/tools` that lists the free tools and links to the guides for places without one. Every public page links to it in the footer, and each tool links back. The GitHub stars guide now says how to see all your starred repositories, who can see them, and that GitHub limits the list of who starred a repository to people with write access. The bookmarks converter shows a message instead of an empty box when its script does not load.
 
 - Add a free GitHub stars export at `/tools/github-stars-export`. Type a username to list, filter and download its public stars as CSV or Markdown, with topics and the date of each star. The visitor's browser asks GitHub directly, so the username and list never reach us, and it can continue after GitHub's hourly limit. PostHog records visits and that a file was downloaded. The homepage, Getting started and the GitHub stars guide link to it.
