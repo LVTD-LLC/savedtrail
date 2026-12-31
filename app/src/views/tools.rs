@@ -11,10 +11,11 @@ use maud::{Markup, html};
 pub const HUB: (&str, &str, &str) = (
     "/tools",
     "Free bookmark tools",
-    "Turn a browser bookmarks file into a CSV, or export GitHub stars to CSV or Markdown. Both run in your browser, with no account.",
+    "Turn a browser bookmarks file into a CSV, or export GitHub stars or a YouTube playlist. They run in your browser, with no account.",
 );
 pub const BOOKMARKS_CSV: &str = "/tools/bookmarks-html-to-csv";
 pub const GITHUB_STARS: &str = "/tools/github-stars-export";
+pub const YOUTUBE_PLAYLIST: &str = "/tools/youtube-playlist-export";
 /// Listed on the hub and, with it, in the sitemap, IndexNow, social cards and structured data.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -27,8 +28,13 @@ pub const PAGES: &[(&str, &str, &str)] = &[
         "Export GitHub stars to CSV or Markdown",
         "Type a GitHub username and download its public stars as CSV or Markdown, with topics and the date of each star. No sign-in or token.",
     ),
+    (
+        YOUTUBE_PLAYLIST,
+        "Export a YouTube playlist to CSV or text",
+        "Copy a playlist's page on YouTube and paste it here. Search the list, then download it as CSV or text. No extension, sign-in or API key.",
+    ),
 ];
-pub const PATHS: [&str; 3] = [HUB.0, PAGES[0].0, PAGES[1].0];
+pub const PATHS: [&str; 4] = [HUB.0, PAGES[0].0, PAGES[1].0, PAGES[2].0];
 
 pub fn hub() -> Markup {
     html! {
@@ -44,11 +50,14 @@ pub fn hub() -> Markup {
                 (entry(GITHUB_STARS, "GitHub stars to CSV or Markdown", html! {
                     "Type a GitHub username. You get its public stars with topics, language and the date of each star, as a spreadsheet file or a list for your notes."
                 }))
+                (entry(YOUTUBE_PLAYLIST, "YouTube playlist to CSV or text", html! {
+                    "Copy a playlist's page on YouTube and paste it. You get every video in the copy with its channel, length and link, in a list you can search and download."
+                }))
             }
             div class="prose" {
                 h2 { "What leaves your browser" }
                 p {
-                    "Your bookmarks file is read on your device and is not uploaded. For GitHub stars, your browser asks GitHub directly, so GitHub sees the username and we do not. We record visits, clicks on sign-up links and that a file was downloaded, never what is in it."
+                    "Your bookmarks file and the playlist you paste are read on your device and are not uploaded. For GitHub stars, your browser asks GitHub directly, so GitHub sees the username and we do not. We record visits, clicks on sign-up links and that a file was downloaded, never what is in it."
                 }
                 @if cfg!(feature = "blog") {
                     h2 { "If you only want to find something" }
@@ -58,7 +67,7 @@ pub fn hub() -> Markup {
                         li { strong { "GitHub. " } a href="/blog/search-github-stars" { "See and search your stars" } ", including the README text." }
                         li { strong { "Reddit. " } a href="/blog/search-reddit-saved-posts" { "Find a saved post" } ", and search the data file you can request from Reddit." }
                         li { strong { "X. " } a href="/blog/search-x-bookmarks" { "See where your bookmarks went" } " and how to search them." }
-                        li { strong { "YouTube. " } a href="/blog/search-youtube-playlist" { "Search within a playlist" } " and copy its titles and links." }
+                        li { strong { "YouTube. " } a href="/blog/search-youtube-playlist" { "Search within a playlist" } " without copying it." }
                         li { strong { "Raindrop. " } a href="/blog/search-raindrop-bookmarks" { "See what the free and Pro plans search" } "." }
                     }
                 }
@@ -308,5 +317,114 @@ pub fn github_stars(state: &AppState) -> Markup {
             }
         }
         script defer src=(state.asset_url("github-stars.js")) {}
+    }
+}
+
+/// The visitor copies the playlist on YouTube and pastes it here, so neither the page
+/// nor our server ever asks YouTube for anything.
+pub fn youtube_playlist(state: &AppState) -> Markup {
+    html! {
+        article class="page tool" {
+            header class="tool-head" {
+                (back())
+                h1 { "Export a YouTube playlist" }
+                p class="lede" {
+                    "Copy the playlist's page on YouTube and paste it below. You get a list you can search and download, with the title, channel, length and link of each video."
+                }
+            }
+            section class="tool-box" data-youtube-playlist aria-label="Export" {
+                p class="tool-off" { "This tool runs in your browser and needs JavaScript. If you have it turned on, reload the page." }
+                div class="tool-pick" {
+                    label for="playlist-paste" { "Paste the copied page here" }
+                    textarea id="playlist-paste" rows="3" placeholder="Click here, then press Ctrl+V or Cmd+V" autocomplete="off" spellcheck="false" data-paste {}
+                    p class="muted small" { "The list is read on your device and is not uploaded." }
+                }
+                p class="tool-status" data-status role="status" {}
+                div class="tool-results" data-results hidden {
+                    label class="tool-filter" for="playlist-search" { "Search titles and channels" }
+                    div class="tool-actions" {
+                        input id="playlist-search" type="search" autocomplete="off" data-search;
+                        button class="btn btn-primary" type="button" data-download="csv" { "Download CSV" }
+                        button class="btn" type="button" data-download="txt" { "Download text" }
+                    }
+                    div class="tool-table tool-narrow" tabindex="0" role="region" aria-label="Videos" {
+                        table {
+                            thead { tr { th scope="col" { "Video" } th scope="col" { "Length" } th scope="col" { "Position" } } }
+                            tbody data-rows {}
+                        }
+                    }
+                    p class="muted small" { span data-shown role="status" {} " Links open YouTube in a new tab." }
+                }
+            }
+            div class="prose" {
+                h2 { "Copy the playlist from YouTube" }
+                p { "You need a computer for this." }
+                ol {
+                    li { "Open the playlist's own page, the one with " code { "/playlist?list=" } " in its address." }
+                    li { "Scroll down until no more videos load. YouTube loads about 100 at a time." }
+                    li { "Press " code { "Ctrl+A" } ", then " code { "Ctrl+C" } ". On a Mac, use " code { "Cmd+A" } " and " code { "Cmd+C" } "." }
+                    li { "Click the box above and paste." }
+                }
+                p {
+                    "The copy includes menus and buttons too. This page picks out the videos and drops the rest. The list beside a playing video does not work, because its titles are not part of the links."
+                }
+                h2 { "What is in the files" }
+                p { "The CSV opens in a spreadsheet. Each video is one row:" }
+                pre {
+                    code {
+                        "Position,Title,Channel,Length,URL\n"
+                        "12,Checkpoints explained,Example Databases,14:02,https://www.youtube.com/watch?v=xxxxxxxxxxx"
+                    }
+                }
+                p { "The text file has one line per video:" }
+                pre {
+                    code { "12. Checkpoints explained (Example Databases) https://www.youtube.com/watch?v=xxxxxxxxxxx" }
+                }
+                p {
+                    "If you search first, both files have only the videos that match. Some playlists, such as courses, do not show a channel under each video. The channel is then empty."
+                }
+                h2 { "Watch Later and private playlists" }
+                p {
+                    a href="https://www.youtube.com/playlist?list=WL" { "Watch Later" }
+                    " has a playlist page too, so the same steps should work while you are signed in to YouTube. We tested public playlists only. Apps that use YouTube's API "
+                    a href="https://developers.google.com/youtube/v3/docs/playlistItems/list" { "get an empty list for Watch Later" }
+                    ". This page does not use the API or your YouTube account: it reads only what you paste."
+                }
+                h2 { "If videos are missing" }
+                ul {
+                    li { strong { "You see 100 videos of a longer playlist. " } "The rest had not loaded when you copied. Scroll to the end and copy again." }
+                    li {
+                        strong { "The number is lower than YouTube's. " }
+                        "YouTube hides videos that were deleted or made private, but still counts them. One public playlist we tried said 209 videos and listed 147. The hidden ones are not in the copy."
+                    }
+                    li { strong { "Nothing is found. " } "The copy was probably plain text, which has no links. Copy from YouTube and paste here directly, not through a plain-text editor." }
+                }
+                p { "Keep the file if the playlist matters to you. If a video is removed later, you still have its title." }
+                h2 { "If you only want to find one video" }
+                p {
+                    "You may not need a file. "
+                    @if cfg!(feature = "blog") {
+                        a href="/blog/search-youtube-playlist" { "How to search within a YouTube playlist" } " shows how to do it on YouTube."
+                    } @else { "Scroll to the end of the playlist, then use your browser's own search." }
+                }
+                @if cfg!(feature = "auth") {
+                    h2 { "Links from other places" }
+                    p {
+                        "We also make " (SITE_NAME)
+                        ", a private library that searches your GitHub stars, Raindrop, Chrome and X bookmarks and Reddit saved posts together. It does not import YouTube playlists or this file, but you can save single video links there with a note. "
+                        a href="/sign-up" { "Create an account" }
+                        @if cfg!(feature = "docs") { " or see " a href="/docs/getting-started" { "how to set it up" } }
+                        "."
+                    }
+                }
+                h2 { "What we record" }
+                p {
+                    "The list you paste never leaves this page. We record visits, page speed, clicks on sign-up links and that a file was downloaded. If you are signed in, these are linked to your account. The "
+                    a href="/privacy" { "privacy policy" } " has more."
+                }
+                p class="muted small" { "This tool is not made or endorsed by YouTube." }
+            }
+        }
+        script defer src=(state.asset_url("youtube-playlist.js")) {}
     }
 }

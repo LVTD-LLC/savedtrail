@@ -56,7 +56,7 @@ app/                 The product. Edit freely.
     company.rs         /about and /contact; owner fills FOUNDER, LOCATION and the bracketed copy.
     tools.rs           /tools lists them; /tools/…: free tools that run in the browser. Files opened there never reach the
                        server, analytics or Sentry (assets/bookmarks-csv.js is the converter; assets/github-stars.js asks GitHub's
-                       API from the visitor's browser).
+                       API from the visitor's browser; assets/youtube-playlist.js reads a pasted copy and asks nobody).
     legal.rs           /terms and /privacy; owner fills COMPANY, CONTACT_EMAIL, GOVERNING_LAW, UPDATED.
                        Third-party services are listed per enabled feature; keep that in sync.
   src/assets.rs        embedded /assets/* with immutable caching

@@ -257,6 +257,20 @@ async fn github_stars_export_is_public_and_linked(pool: PgPool) {
     assert!(home.contains(&format!("href=\"{path}\"")));
 }
 
+/// The pasted list stays in the browser, so the page must have no way to send it.
+#[sqlx::test(migrations = "../migrations")]
+async fn youtube_playlist_export_is_public_and_linked(pool: PgPool) {
+    let app = app(pool);
+    let path = app::views::tools::YOUTUBE_PLAYLIST;
+    let (status, _, body) = send(&app, get(path, None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let main = body.split("<main").nth(1).unwrap().split("</main>").next().unwrap();
+    assert!(main.contains("data-youtube-playlist") && main.contains("/assets/youtube-playlist.js"));
+    assert!(!main.contains("<form") && !main.contains("name="));
+    let (_, _, home) = send(&app, get("/", None)).await;
+    assert!(home.contains(&format!("href=\"{path}\"")));
+}
+
 /// Search engines and AI assistants read these pages to check the business is real.
 #[sqlx::test(migrations = "../migrations")]
 async fn company_pages_expose_contact_and_public_metadata(pool: PgPool) {

@@ -64,7 +64,8 @@ pub fn home() -> Markup {
             p class="screen-sub" {
                 "Have a bookmarks file from your browser? "
                 a href=(super::tools::BOOKMARKS_CSV) { "Convert it to a spreadsheet" } ". You can also "
-                a href=(super::tools::GITHUB_STARS) { "export your GitHub stars" } "."
+                a href=(super::tools::GITHUB_STARS) { "export your GitHub stars" } " or "
+                a href=(super::tools::YOUTUBE_PLAYLIST) { "a YouTube playlist" } "."
             }
         }
     }

@@ -507,6 +507,8 @@ p + .connection { border-top: 1px solid var(--border); margin-top: 20px; }
 .tool-pick input { max-width: 100%; font: inherit; font-size: 14px; }
 .tool-pick input::file-selector-button { height: 34px; margin-right: 12px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); color: var(--accent-fg); font: inherit; font-weight: 500; cursor: pointer; }
 .tool-pick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.tool-pick textarea { display: block; width: 100%; padding: 12px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--card); color: var(--fg); font: inherit; font-size: 14px; resize: vertical; }
+.tool-pick textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tool-pick p { margin-top: 10px; }
 .tool-status { font-weight: 500; overflow-wrap: anywhere; }
 .tool-status:not(:empty) { margin-top: 20px; }
@@ -525,6 +527,7 @@ p + .connection { border-top: 1px solid var(--border); margin-top: 20px; }
 .tool-table th { position: sticky; top: 0; background: var(--bg-soft); font-weight: 600; }
 .tool-table th:nth-child(2) { width: 28%; }
 .tool-table th:nth-child(3) { width: 112px; }
+.tool-narrow th:nth-child(2) { width: 96px; }
 .tool-table td:first-child > * { display: block; }
 .tool-table td a { text-decoration: underline; text-underline-offset: 3px; }
 .tool-table td:first-child > :last-child { color: var(--fg-muted); font-size: 12px; }
