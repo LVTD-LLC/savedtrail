@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01 — Copyright year
+
+- Show the current year automatically in the site footer.
+
 - Publish a guide to exporting X bookmarks to a CSV file, with two scripts: one uses X's official API through its xurl tool, the other reads imported bookmarks from the SavedTrail API. Tested with X's practice server and a local copy of the app. The homepage, Getting started, API docs, `/tools` and the X bookmarks guide link to it.
 
 - Add a free YouTube playlist export at `/tools/youtube-playlist-export`. Copy a playlist's page on YouTube and paste it to get a list of the videos with channel, length, position and link, search it, and download CSV or text. The page reads the copy in the browser: it never contacts YouTube, needs no API key or sign-in, and the list is not uploaded. PostHog records visits and that a file was downloaded. The homepage, Getting started, `/tools` and the YouTube playlist guide link to it.
