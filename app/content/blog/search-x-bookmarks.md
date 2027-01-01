@@ -4,6 +4,7 @@ slug = "search-x-bookmarks"
 description = "X began moving Bookmarks into a History page in 2026. Where to find yours on a phone or computer, and how to search them by word, person or date."
 author = "SavedTrail"
 date = "2026-12-26"
+updated = "2027-01-01"
 +++
 
 If your Bookmarks button on X (Twitter) is gone, look for **History**. X [announced the change](https://x.com/nikitabier/status/2054349560114454862) on May 12, 2026, starting with iPhones. The Bookmarks button in the app's side menu was [renamed History](https://techcrunch.com/2026/05/13/x-launches-a-history-tab-for-bookmarks-likes-videos-and-articles/), and your bookmarks are one of four tabs on that page.
@@ -47,7 +48,7 @@ This looks across X, not just in your bookmarks, and may not show every post. Th
 
 The X help pages we read don't describe a way to search bookmarks by the date you saved them. You can scroll, or copy your bookmarks somewhere that lets you search by date.
 
-Don't count on X's data download. X's [list of what is in it](https://help.x.com/en/managing-your-account/how-to-download-your-x-archive) doesn't mention bookmarks. The list ends with "and more", so we can't rule them out.
+Don't count on X's data download. X's [list of what is in it](https://help.x.com/en/managing-your-account/how-to-download-your-x-archive) doesn't mention bookmarks. The list ends with "and more", so we can't rule them out. To get a file with dates, see [how to export X bookmarks to a CSV](/blog/export-x-bookmarks).
 
 ## Search what the posts say
 

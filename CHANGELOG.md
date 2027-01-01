@@ -1,5 +1,7 @@
 # Changelog
 
+- Publish a guide to exporting X bookmarks to a CSV file, with two scripts: one uses X's official API through its xurl tool, the other reads imported bookmarks from the SavedTrail API. Tested with X's practice server and a local copy of the app. The homepage, Getting started, API docs, `/tools` and the X bookmarks guide link to it.
+
 - Add a free YouTube playlist export at `/tools/youtube-playlist-export`. Copy a playlist's page on YouTube and paste it to get a list of the videos with channel, length, position and link, search it, and download CSV or text. The page reads the copy in the browser: it never contacts YouTube, needs no API key or sign-in, and the list is not uploaded. PostHog records visits and that a file was downloaded. The homepage, Getting started, `/tools` and the YouTube playlist guide link to it.
 
 - Add a page at `/tools` that lists the free tools and links to the guides for places without one. Every public page links to it in the footer, and each tool links back. The GitHub stars guide now says how to see all your starred repositories, who can see them, and that GitHub limits the list of who starred a repository to people with write access. The bookmarks converter shows a message instead of an empty box when its script does not load.

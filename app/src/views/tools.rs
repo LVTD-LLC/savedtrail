@@ -66,7 +66,7 @@ pub fn hub() -> Markup {
                         li { strong { "Chrome. " } a href="/blog/search-chrome-bookmarks" { "Search your bookmarks" } ", also by date and folder, or " a href="/blog/recover-deleted-chrome-bookmarks" { "recover deleted ones" } "." }
                         li { strong { "GitHub. " } a href="/blog/search-github-stars" { "See and search your stars" } ", including the README text." }
                         li { strong { "Reddit. " } a href="/blog/search-reddit-saved-posts" { "Find a saved post" } ", and search the data file you can request from Reddit." }
-                        li { strong { "X. " } a href="/blog/search-x-bookmarks" { "See where your bookmarks went" } " and how to search them." }
+                        li { strong { "X. " } a href="/blog/search-x-bookmarks" { "See where your bookmarks went" } " and how to search them, or " a href="/blog/export-x-bookmarks" { "export them to a CSV file" } "." }
                         li { strong { "YouTube. " } a href="/blog/search-youtube-playlist" { "Search within a playlist" } " without copying it." }
                         li { strong { "Raindrop. " } a href="/blog/search-raindrop-bookmarks" { "See what the free and Pro plans search" } "." }
                     }
