@@ -130,7 +130,7 @@ pub fn layout_with_metadata(
                 @if page.user.is_none(){footer class="site-footer" {
                     div class="container footer-inner" {
                         span class="muted" {
-                            "© " (legal::COMPANY) ". "
+                            "© " (time::OffsetDateTime::now_utc().year()) " " (legal::COMPANY) ". "
                         }
                         nav aria-label="Footer" {
                             @if cfg!(feature = "docs") { a class="muted" href="/docs" { "Docs" } }
