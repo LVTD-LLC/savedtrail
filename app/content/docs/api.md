@@ -21,6 +21,8 @@ The response is a JSON array: best match first when you send `q`, newest first w
 
 Extension X imports only appear once `x_status` is `ready`. For other links it is null. The worker adds public text, available native X articles and image descriptions to `content`. The `x_media` array holds external attachment links.
 
+For a script that reads every page and writes a CSV, see [how to export X bookmarks](/blog/export-x-bookmarks).
+
 Dates are in UTC. `saved_at` is the save time when available, otherwise the import time. `published_at` is the original publication time or null when unknown. `updated_at` tracks changes to the bookmark.
 
 - **q** — What to find: a description such as `open-source alternative to Vercel`, or exact words. Results are ranked, best first. Bookmarks containing every word (in any bookmark field, save or publication date, or GitHub metadata, ignoring case) rank highest, followed by bookmarks with some of the words and bookmarks that match by meaning. Omit for recent links, newest first.
