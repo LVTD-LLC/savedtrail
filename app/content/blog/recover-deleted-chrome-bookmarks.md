@@ -4,6 +4,7 @@ slug = "recover-deleted-chrome-bookmarks"
 description = "Undo a deleted Chrome bookmark, or bring it back from Chrome's hidden backup file. Tested steps, including why renaming Bookmarks.bak can fail."
 author = "SavedTrail"
 date = "2026-12-28"
+next_step = "Add our Chrome extension and turn on bookmark sync before you lose another one. If you delete a synced bookmark in Chrome, its copy stays in SavedTrail."
 +++
 
 If you have not closed Chrome since you deleted the bookmark, open the bookmark manager with `Ctrl+Shift+O` on Windows or Linux, or `Cmd+Option+B` on a Mac. Click an empty part of the page and press `Ctrl+Z`, or `Cmd+Z` on a Mac.

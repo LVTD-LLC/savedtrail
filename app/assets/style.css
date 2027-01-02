@@ -156,6 +156,9 @@ code { font-family: var(--mono); font-size: 13px; }
 .prose th, .prose td { padding: 12px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
 .prose th { background: var(--bg-soft); font-weight: 600; }
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
+.blog-next { border-top: 1px solid var(--border); margin-top: 48px; padding-top: 32px; }
+.blog-next h2 { font-size: 26px; line-height: 1.3; text-wrap: balance; }
+.blog-next p { font-size: 17px; line-height: 1.7; margin: 12px 0 24px; }
 .blog-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 48px; padding-top: 24px; font-size: 14px; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 @media (max-width: 480px) {

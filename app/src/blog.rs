@@ -26,6 +26,8 @@ struct FrontMatter {
     date: String,
     /// Set when the text changes in a way readers should know about.
     updated: Option<String>,
+    /// What a new account does for this article's reader. Shown above the sign-up button.
+    next_step: String,
     #[serde(default)]
     draft: bool,
 }
@@ -40,6 +42,7 @@ pub struct Post {
     pub display_date: String,
     pub display_updated: Option<String>,
     pub path: String,
+    pub next_step: String,
     pub body: Markup,
 }
 
@@ -84,6 +87,7 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
     ensure!(!meta.title.trim().is_empty(), "title is empty");
     ensure!(!meta.description.trim().is_empty(), "description is empty");
     ensure!(!meta.author.trim().is_empty(), "author is empty");
+    ensure!(!meta.next_step.trim().is_empty(), "next_step is empty");
     ensure!(!markdown.trim().is_empty(), "body is empty");
     ensure!(
         !meta.slug.is_empty()
@@ -121,6 +125,7 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
         display_date: date.format(long)?,
         display_updated: updated.map(|updated| updated.format(long)).transpose()?,
         path: format!("/blog/{}", meta.slug),
+        next_step: meta.next_step.clone(),
         body: PreEscaped(body),
     };
     Ok((meta, post))
@@ -158,7 +163,7 @@ mod tests {
         (
             format!("{slug}.md"),
             format!(
-                "+++\ntitle = \"Rust & HTML\"\nslug = \"{slug}\"\ndescription = \"A <guide> & notes\"\nauthor = \"Example author\"\ndate = \"{date}\"\ndraft = {draft}\n+++\n\n## Start here\n\nWrite **Rust**.\n\n```rust\nlet x = 1 < 2;\n```\n\n| Word | Found |\n| --- | --- |\n| `rust` | Yes |\n\n<script>alert(1)</script>\n"
+                "+++\ntitle = \"Rust & HTML\"\nslug = \"{slug}\"\ndescription = \"A <guide> & notes\"\nauthor = \"Example author\"\ndate = \"{date}\"\nnext_step = \"Save <one> & search\"\ndraft = {draft}\n+++\n\n## Start here\n\nWrite **Rust**.\n\n```rust\nlet x = 1 < 2;\n```\n\n| Word | Found |\n| --- | --- |\n| `rust` | Yes |\n\n<script>alert(1)</script>\n"
             ),
         )
     }
@@ -214,6 +219,7 @@ mod tests {
         assert!(parse("No front matter").is_err());
         let (_, valid) = source("post", "2026-10-06", false);
         assert!(parse(&valid.replace("title = \"Rust & HTML\"", "title = \"\"")).is_err());
+        assert!(parse(&valid.replace("Save <one> & search", " ")).is_err());
         assert!(parse(&valid.replace("description =", "typo =")).is_err());
         assert!(parse(&valid.replace('\n', "\r\n")).is_ok());
     }

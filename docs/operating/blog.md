@@ -19,11 +19,14 @@ slug = "our-first-release"
 description = "What we shipped and what comes next."
 author = "Your team"
 date = "2026-10-07"
+next_step = "Create an account to try the release."
 draft = true
 +++
 ```
 
 Write the article below the closing delimiter. The title becomes the page heading; start body headings at `##`. Use a unique slug with lowercase letters, digits, and single hyphens. Raw HTML is displayed as text.
+
+`next_step` is required. It appears above a sign-up button at the end of the post, for signed-out readers. Say what a new account does for someone who read this post, and only name features that work today.
 
 After a change readers should know about, add `updated = "YYYY-MM-DD"`. It appears in the byline and as `dateModified` in the structured data.
 

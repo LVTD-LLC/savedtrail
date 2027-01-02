@@ -4,6 +4,7 @@ slug = "export-x-bookmarks"
 description = "X's help pages don't show an export button for bookmarks. Two ways to save yours to a CSV: X's own API for about $1 per 1,000, or a free import."
 author = "SavedTrail"
 date = "2027-01-01"
+next_step = "If you want to search your X bookmarks rather than keep a file, import them with our Chrome extension. Your GitHub stars, Chrome bookmarks and Reddit saved posts can go in the same library."
 +++
 
 X's help pages don't describe a way to export your bookmarks. Its [list of what is in your data download](https://help.x.com/en/managing-your-account/how-to-download-your-x-archive) doesn't mention them either, though it ends with "and more".

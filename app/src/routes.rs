@@ -38,7 +38,8 @@ pub fn router(state: SharedState) -> Router {
             &post.path,
             public_page(&state, move |state, user| {
                 let post = &state.blog.posts[index];
-                let page = Page { title: &post.title, path: &post.path, user, body: views::blog::article(post) };
+                let body = views::blog::article(post, user.is_some());
+                let page = Page { title: &post.title, path: &post.path, user, body };
                 views::layout_with_metadata(state, page, Some(&post.description), Some((&post.author, post.date)))
             }),
         );

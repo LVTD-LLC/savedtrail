@@ -403,6 +403,13 @@ async fn sign_up_sign_out_sign_in(pool: PgPool) {
     let verified = common::complete(&app, &session_cookie(&headers), "ann@example.com").await;
     assert_eq!(verified.status(), StatusCode::SEE_OTHER);
     let cookie = session_cookie(verified.headers());
+    #[cfg(feature = "blog")]
+    {
+        let path = &app::blog::Blog::load("http://test.local").unwrap().posts[0].path;
+        let (_, _, signed_out) = send(&app, get(path, None)).await;
+        let (_, _, signed_in) = send(&app, get(path, Some(&cookie))).await;
+        assert!(signed_out.contains("class=\"blog-next\"") && !signed_in.contains("class=\"blog-next\""));
+    }
 
     let (status, _, body) = send(&app, get("/library", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
@@ -578,6 +585,10 @@ async fn blog_renders_articles_metadata_and_rss(pool: PgPool) {
         assert!(article.contains(&format!("rel=\"canonical\" href=\"http://test.local{}\"", post.path)));
         assert!(article.contains("property=\"og:type\" content=\"article\""));
         assert!(article.contains(&post.body.into_string()));
+        if cfg!(feature = "auth") {
+            assert!(article.contains(&maud::html! { p { (post.next_step) } }.into_string()), "{}", post.path);
+            assert!(article.contains("href=\"/sign-up\">Create an account</a>"), "{}", post.path);
+        }
         assert!(rss.contains(&format!("<link>http://test.local{}</link>", post.path)));
     }
     for accept in ["text/html", "text/markdown"] {
