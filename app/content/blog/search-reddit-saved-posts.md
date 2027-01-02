@@ -4,6 +4,7 @@ slug = "search-reddit-saved-posts"
 description = "Reddit keeps a Saved list but its help pages show no way to search it. Four ways to find a saved post, and what to try when an old one is missing."
 author = "SavedTrail"
 date = "2026-12-25"
+next_step = "Import your Reddit saved posts and comments with our Chrome extension. One search then covers them, your GitHub stars and your bookmarks."
 +++
 
 Reddit's help pages explain how to open your saved posts, but not how to search them. To find one, you can:

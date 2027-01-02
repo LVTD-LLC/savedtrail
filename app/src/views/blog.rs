@@ -25,7 +25,8 @@ pub fn index(blog: &Blog) -> Markup {
     }
 }
 
-pub fn article(post: &Post) -> Markup {
+/// `signed_in` readers already have a library, so they get no sign-up button.
+pub fn article(post: &Post, signed_in: bool) -> Markup {
     html! {
         article class="page blog" {
             a class="blog-back" href="/blog" { "← All posts" }
@@ -35,6 +36,13 @@ pub fn article(post: &Post) -> Markup {
                 p class="lede" { (post.description) }
             }
             div class="prose" { (&post.body) }
+            @if cfg!(feature = "auth") && !signed_in {
+                aside class="blog-next" aria-labelledby="blog-next" {
+                    h2 id="blog-next" { "Find it again, wherever you saved it" }
+                    p { (post.next_step) }
+                    a class="btn btn-primary btn-lg" href="/sign-up" { "Create an account" }
+                }
+            }
             footer class="blog-end" {
                 a href="/blog" { "← All posts" }
                 a href="/blog/rss.xml" { "Subscribe via RSS" }

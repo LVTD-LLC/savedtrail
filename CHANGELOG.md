@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02 — A next step after each guide
+
+- Every guide ends with what SavedTrail does for its reader and a sign-up button. Signed-in readers do not see it. The YouTube playlist guide now links new readers to sign-up instead of the sign-in page.
+
 ## 2027-01-01 — Copyright year
 
 - Show the current year automatically in the site footer.

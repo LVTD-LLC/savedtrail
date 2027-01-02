@@ -5,6 +5,7 @@ description = "See every repository you starred on GitHub, search the list by na
 author = "SavedTrail"
 date = "2026-12-22"
 updated = "2026-12-30"
+next_step = "Sign up with GitHub and SavedTrail imports your public stars with their README text. It checks for new ones every day."
 +++
 
 Open your stars page, type a word you remember and add `in:readme`:

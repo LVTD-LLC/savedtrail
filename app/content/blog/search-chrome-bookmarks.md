@@ -5,6 +5,7 @@ description = "Chrome has two bookmark searches and they match differently. See 
 author = "SavedTrail"
 date = "2026-12-24"
 updated = "2026-12-28"
+next_step = "Add our Chrome extension and turn on bookmark sync. One search then covers your Chrome bookmarks, GitHub stars, X bookmarks and Reddit saved posts."
 +++
 
 Press `Ctrl+Shift+O` on Windows or Linux, or `Cmd+Option+B` on a Mac, to open Chrome's bookmark manager. Then type one or two words into the search box. It checks the title and the web address of every bookmark, in any order.

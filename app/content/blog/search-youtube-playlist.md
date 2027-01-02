@@ -5,6 +5,7 @@ description = "Press Ctrl+F beside a playing video to search its playlist. See w
 author = "SavedTrail"
 date = "2026-12-22"
 updated = "2026-12-31"
+next_step = "Save a video link in SavedTrail with your own note, then search for those words later. It does not import playlists. Your GitHub stars, bookmarks and Reddit saved posts can go in the same library."
 +++
 
 On a computer, play a video near the middle of the playlist. Then press `Ctrl+F`, or `Cmd+F` on a Mac, and type a word from the title.
@@ -87,9 +88,9 @@ Two limits are worth knowing:
 
 ## Keep a link for later
 
-You can save a video link in [your library](/library) with a title, tags and a note. Search for those words the next time you need the video. SavedTrail does not import YouTube playlists.
+We make SavedTrail, a private library for links you want to find again. [Create an account](/sign-up) and save a video link with a title, tags and a note. Search for those words the next time you need the video. SavedTrail does not import YouTube playlists.
 
-If the thing you lost was not a video, see how to search your [GitHub stars](/blog/search-github-stars), [Chrome bookmarks](/blog/search-chrome-bookmarks), [Reddit saved posts](/blog/search-reddit-saved-posts) or [X bookmarks](/blog/search-x-bookmarks).
+If the thing you lost was not a video, see how to search your [GitHub stars](/blog/search-github-stars), [Chrome bookmarks](/blog/search-chrome-bookmarks), [Reddit saved posts](/blog/search-reddit-saved-posts), [Raindrop bookmarks](/blog/search-raindrop-bookmarks) or [X bookmarks](/blog/search-x-bookmarks).
 
 ## How we tested
 

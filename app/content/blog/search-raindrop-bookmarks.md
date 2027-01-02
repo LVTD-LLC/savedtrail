@@ -4,6 +4,7 @@ slug = "search-raindrop-bookmarks"
 description = "What Raindrop.io search covers on the free plan, what needs Pro, the operators worth knowing and what Claude or ChatGPT can search for you."
 author = "SavedTrail"
 date = "2026-12-28"
+next_step = "Connect Raindrop and SavedTrail copies your bookmarks, then checks for new ones every day. Your GitHub stars, X bookmarks and Reddit saved posts can go in the same library."
 +++
 
 In [Raindrop.io](https://raindrop.io), type a word you remember in the search field at the top of the page. It checks the title, description, address, tags and notes of every bookmark, on the free plan too.

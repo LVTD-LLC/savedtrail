@@ -288,6 +288,7 @@ slug = "your-post-title"
 description = "A short summary for readers, search results, and RSS."
 author = "Your team"
 date = "2026-10-06"
+next_step = "What a new account does for the reader of this post."
 draft = true
 +++
 
@@ -300,7 +301,8 @@ Write Markdown here, including links, lists, images, and fenced code blocks.
 
 The title becomes the H1; start body headings at H2. Slugs must be unique
 lowercase letters/digits separated by single hyphens. Keep published slugs
-stable. Quote dates as `YYYY-MM-DD`. Raw HTML is displayed as text.
+stable. Quote dates as `YYYY-MM-DD`. Raw HTML is displayed as text. `next_step`
+appears above a sign-up button at the end of the post, for signed-out readers.
 
 Set `draft = false` to publish; omitting it also means published. Drafts are
 excluded from public pages, RSS, and the sitemap. Dates are metadata, not a

@@ -5,6 +5,7 @@ description = "X began moving Bookmarks into a History page in 2026. Where to fi
 author = "SavedTrail"
 date = "2026-12-26"
 updated = "2027-01-01"
+next_step = "Import your X bookmarks with our Chrome extension. One search then covers them, your GitHub stars, Chrome bookmarks and Reddit saved posts."
 +++
 
 If your Bookmarks button on X (Twitter) is gone, look for **History**. X [announced the change](https://x.com/nikitabier/status/2054349560114454862) on May 12, 2026, starting with iPhones. The Bookmarks button in the app's side menu was [renamed History](https://techcrunch.com/2026/05/13/x-launches-a-history-tab-for-bookmarks-likes-videos-and-articles/), and your bookmarks are one of four tabs on that page.
