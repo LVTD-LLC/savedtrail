@@ -42,13 +42,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
-    env:
-      SUBMIT: ${{ vars.CWS_PUBLISHER_ID != '' && vars.CWS_WORKLOAD_IDENTITY_PROVIDER != '' && vars.CWS_SERVICE_ACCOUNT != '' }}
+    environment: chrome-web-store
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Package Chrome extension
         id: package
         working-directory: extension
@@ -58,26 +57,26 @@ jobs:
           zip -X -q "../$file" manifest.json *.html *.js *.png
           unzip -t "../$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
+          # Only a version bump or an explicit retry can submit a release.
+          previous=$(git show HEAD^:extension/manifest.json | jq -er .version)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$version" != "$previous" ]]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.package.outputs.file }}
           archive: false
           if-no-files-found: error
-      - if: env.SUBMIT != 'true'
-        run: echo "ZIP ready. Store submission is disabled. See extension/README.md for setup." >> "$GITHUB_STEP_SUMMARY"
-      - name: Authenticate to the Chrome Web Store
-        if: env.SUBMIT == 'true'
-        id: auth
-        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
-          create_credentials_file: false
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
       - name: Submit new version for review
-        if: env.SUBMIT == 'true'
+        if: steps.package.outputs.release == 'true'
         env:
-          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
-        run: node scripts/publish-chrome.cjs
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          if [[ -z "$CWS_REFRESH_TOKEN" ]]; then
+            echo "ZIP ready. Set up Chrome OAuth in extension/README.md to submit it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node scripts/publish-chrome.cjs
